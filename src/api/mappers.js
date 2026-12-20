@@ -226,6 +226,24 @@ export function mapSession(raw) {
 }
 
 /** ChatMessageResource → 聊天气泡 */
+/** MessageCreation → 挂在单条角色回复下的翻译 / 图片 / 语音产物 */
+export function mapCreation(raw) {
+  return {
+    id: raw.id,
+    type: raw.type,
+    status: raw.status,
+    sourceText: raw.source_text || '',
+    params: raw.params || {},
+    result: raw.result || {},
+    provider: raw.provider || '',
+    model: raw.model || '',
+    error: raw.error || '',
+    latencyMs: Number(raw.latency_ms) || 0,
+    createdAt: isoTime(raw.created_at) || 0,
+    updatedAt: isoTime(raw.updated_at) || 0,
+  }
+}
+
 export function mapMessage(raw) {
   return {
     id: raw.id,
@@ -235,6 +253,7 @@ export function mapMessage(raw) {
     status: raw.status,
     model: raw.model,
     meta: raw.meta || {},
+    creations: Array.isArray(raw.creations) ? raw.creations.map(mapCreation) : [],
   }
 }
 

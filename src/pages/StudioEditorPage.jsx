@@ -482,7 +482,7 @@ export default function StudioEditorPage() {
                     disabled={!isEditable || uploadingCover}
                   />
                   <p className="se-field-hint" id="se-cover-hint">
-                    用于发现页、工作室与对话页的角色封面；留空则使用占位头像。音频 / 语音与配图可在对话页「AI 创作」中生成。
+                    用于发现页、工作室与对话页的角色封面；留空则使用占位头像。翻译 / 图片 / 语音可在每条角色回复的 AI 操作中生成。
                   </p>
                 </div>
               </section>

@@ -37,7 +37,6 @@ export const ROUTE_META = {
   search: { navKey: 'home', title: '搜索 · 药草88号', guest: true },
   chatHistory: { navKey: 'recent', title: '最近对话 · 药草88号' },
   chatRoom: { navKey: 'recent', title: '对话 · 药草88号' },
-  generate: { navKey: 'draw', title: 'AI 绘图 · 药草88号' },
   studio: { navKey: 'roles', title: '工作室 · 药草88号' },
   studioEditor: { navKey: 'roles', title: '工作室 · 药草88号' },
   profile: { navKey: '', title: '我的 · 药草88号' },
@@ -65,7 +64,6 @@ export function matchRoute(pathname) {
   if (path === '/chat') return { page: 'chatHistory' }
   const chatMatch = path.match(/^\/chat\/([^/]+)$/)
   if (chatMatch) return { page: 'chatRoom', param: chatMatch[1] }
-  if (path === '/generate') return { page: 'generate' }
   if (path === '/studio/list') return { page: 'studio' }
   if (path === '/studio/create') return { page: 'studioEditor' }
   if (path === '/profile') return { page: 'profile' }

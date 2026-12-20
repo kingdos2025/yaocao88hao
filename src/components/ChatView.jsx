@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Loader2,
   MoreHorizontal,
-  Pause,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -11,7 +10,6 @@ import {
   Sparkles,
   Square,
   Undo2,
-  Volume2,
   Wifi,
   WifiOff,
 } from 'lucide-react'
@@ -19,13 +17,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useRafStream } from '../stream/useRafStream'
 import StreamingMarkdown from './StreamingMarkdown'
 import ChatSettingsSheet from './ChatSettingsSheet'
-import ChatToolsSheet from './ChatToolsSheet'
+import MessageActions from './MessageActions'
 import { navigate } from '../router'
 import { presetPrompts } from '../content/uiDefaults'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { toast } from './kit'
-import { API_URL } from '../config'
-import { chatsApi, mediaApi } from '../api/endpoints'
+import { chatsApi } from '../api/endpoints'
 import { queryKeys } from '../api/queryKeys'
 import { mapSession } from '../api/mappers'
 import {
@@ -50,13 +47,6 @@ const makeId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
     ? crypto.randomUUID()
     : `m-${Date.now()}-${Math.random().toString(36).slice(2)}`
-
-const stripMarkdown = (value) =>
-  String(value || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/[#>*_`~\-\[\]()!]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
 
 const initialSessionFromUrl = () => {
   if (typeof window === 'undefined') return ''
@@ -133,7 +123,6 @@ export default function ChatView({ char, onBack }) {
   const [model, setModel] = useState('')
   const [temperature, setTemperature] = useState(0.8)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [toolsOpen, setToolsOpen] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
   const [settingsError, setSettingsError] = useState('')
   const [localVoice, setLocalVoice] = usePersistentState('yc88.chat.voice', 'female-shaonv')
@@ -174,11 +163,6 @@ export default function ChatView({ char, onBack }) {
   const partialRef = useRef('')
   const stoppedRef = useRef(false)
   const aliveRef = useRef(true)
-
-  // —— 朗读（MiniMax TTS，从 SillyTavern 迁移的语音能力）——
-  const [ttsId, setTtsId] = useState(null)
-  const [ttsLoadingId, setTtsLoadingId] = useState(null)
-  const ttsAudioRef = useRef(null)
 
   const addOptimistic = useCallback((message) => {
     setOptimistic((prev) => [...prev, message])
@@ -233,7 +217,6 @@ export default function ChatView({ char, onBack }) {
         chatsApi.stop(sessionId).catch(() => {})
       }
       abortRef.current?.abort()
-      ttsAudioRef.current?.pause()
     }
   }, [sessionId])
 
@@ -242,56 +225,7 @@ export default function ChatView({ char, onBack }) {
     setNotesOpen(false)
     setError(null)
     setAtBottom(true)
-    ttsAudioRef.current?.pause()
-    setTtsId(null)
-    setTtsLoadingId(null)
   }, [char.id])
-
-  const speak = async (message) => {
-    const id = message.id
-    if (ttsLoadingId === id) return
-    const audio = ttsAudioRef.current
-    if (ttsId === id && audio) {
-      audio.pause()
-      setTtsId(null)
-      return
-    }
-    const plain = stripMarkdown(message.content).slice(0, 500)
-    if (!plain) return
-
-    const voices = Array.isArray(mediaOptions?.voices) ? mediaOptions.voices : []
-    const voiceId = voices.some((v) => v.id === localVoice) ? localVoice : (voices[0]?.id || 'female-shaonv')
-    const ttsModels = Array.isArray(mediaOptions?.tts_models) ? mediaOptions.tts_models : []
-    const ttsModel = ttsModels.includes('speech-2.8-hd') ? 'speech-2.8-hd' : (ttsModels[0] || 'speech-2.8-hd')
-
-    setTtsLoadingId(id)
-    try {
-      const res = await mediaApi.generateVoice({
-        text: plain,
-        voice_id: voiceId,
-        model: ttsModel,
-        speed: 1.0,
-        volume: 1.0,
-        pitch: 0,
-        format: 'mp3',
-      })
-      if (!aliveRef.current) return
-      if (!ttsAudioRef.current) {
-        const el = new Audio()
-        el.addEventListener('ended', () => setTtsId(null))
-        ttsAudioRef.current = el
-      }
-      const el = ttsAudioRef.current
-      el.src = res?.file ? `${API_URL}/media/voices/${res.file}` : (res?.url || '')
-      setTtsId(id)
-      await el.play().catch(() => {})
-      toast(`正在朗读（${res?.voice_name || voices.find((v) => v.id === voiceId)?.name || '默认音色'}）`)
-    } catch (err) {
-      if (aliveRef.current) toast(err?.message || '语音生成失败，请稍后重试')
-    } finally {
-      if (aliveRef.current) setTtsLoadingId(null)
-    }
-  }
 
   const handleBodyScroll = () => {
     const el = bodyRef.current
@@ -467,8 +401,6 @@ export default function ChatView({ char, onBack }) {
       }
       setError(null)
       setOptimistic([])
-      ttsAudioRef.current?.pause()
-      setTtsId(null)
       toast('已撤回最后一轮，输入内容已放回输入框')
     } catch (err) {
       toast(err?.message || '撤回失败，请稍后重试')
@@ -552,7 +484,6 @@ export default function ChatView({ char, onBack }) {
   const hasUserMessages = (serverMessages || []).some((m) => m.role === 'user')
   const hasAssistantMessages = (serverMessages || []).some((m) => m.role === 'assistant')
   const lastAssistant = [...(serverMessages || [])].reverse().find((m) => m.role === 'assistant')
-  const toolsSeed = lastAssistant?.content || input || char.description || ''
   const streaming = generating || stream.isStreaming
   const personaOptions = Array.isArray(chatOptions?.personas) ? chatOptions.personas : []
   const sessionPersonaId = session?.context?.persona_id || null
@@ -688,24 +619,15 @@ export default function ChatView({ char, onBack }) {
                   ) : (
                     <>
                       <StreamingMarkdown content={m.content} final />
-                      <div className="bubble-actions">
-                        <button
-                          type="button"
-                          className={`tts-btn${ttsId === m.id ? ' is-playing' : ''}`}
-                          onClick={() => speak(m)}
-                          aria-label={ttsId === m.id ? '停止朗读' : '朗读这条回复'}
-                          title="朗读（MiniMax 语音合成）"
-                        >
-                          {ttsLoadingId === m.id ? (
-                            <Loader2 size={13} className="animate-spin" />
-                          ) : ttsId === m.id ? (
-                            <Pause size={13} />
-                          ) : (
-                            <Volume2 size={13} />
-                          )}
-                          <span>{ttsLoadingId === m.id ? '合成中…' : ttsId === m.id ? '停止' : '朗读'}</span>
-                        </button>
-                      </div>
+                      {/^\d+$/.test(String(m.id)) && String(m.content || '').trim() ? (
+                        <MessageActions
+                          sessionId={sessionId}
+                          message={m}
+                          mediaOptions={mediaOptions}
+                          defaultVoiceId={localVoice}
+                          onVoiceChange={setLocalVoice}
+                        />
+                      ) : null}
                     </>
                   )}
                 </div>
@@ -787,9 +709,6 @@ export default function ChatView({ char, onBack }) {
           <div className="chat-tools-row" aria-label="对话工具栏">
             <button type="button" className="model-btn is-primary-soft" onClick={() => setSettingsOpen(true)}>
               <RotateCcw size={13} /> 模型与设置
-            </button>
-            <button type="button" className="model-btn" onClick={() => setToolsOpen(true)}>
-              <Sparkles size={13} /> AI 创作
             </button>
             <span className="chat-tools-spacer" />
             <button
@@ -883,14 +802,6 @@ export default function ChatView({ char, onBack }) {
         onSave={saveSettings}
       />
 
-      <ChatToolsSheet
-        open={toolsOpen}
-        onOpenChange={setToolsOpen}
-        defaultText={toolsSeed}
-        mediaOptions={mediaOptions}
-        voiceId={localVoice}
-        onVoiceChange={(next) => setLocalVoice(next)}
-      />
     </div>
   )
 }

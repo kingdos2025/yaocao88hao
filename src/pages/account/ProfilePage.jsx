@@ -97,7 +97,7 @@ export function ProfilePage() {
         <MenuRow icon={Sparkles} title="任务中心" desc="完成任务领取免费金币" onClick={() => navigate('/profile/tasks')} />
         <MenuRow icon={PenLine} title="我的角色" desc="创建和管理你的角色" onClick={() => navigate('/studio/list')} />
         <MenuRow icon={Bookmark} title="我的收藏" desc="查看你点赞和收藏的角色" onClick={() => toast('收藏页未开放')} />
-        <MenuRow icon={ImageIcon} title="我的相册" desc="查看你在聊天中生成的全部图片" onClick={() => navigate('/generate')} />
+        <MenuRow icon={ImageIcon} title="我的相册" desc="图片随每条角色回复保存在对应对话中" onClick={() => navigate('/chat')} />
         <MenuRow icon={Trophy} title="排行榜" desc="查看金主榜与作者榜" onClick={() => navigate('/profile/leaderboard')} />
         <MenuRow icon={Users} title="大使中心" desc="查看邀请码与邀请记录" onClick={() => navigate('/profile/ambassador')} />
       </section>

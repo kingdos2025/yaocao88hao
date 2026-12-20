@@ -57,7 +57,6 @@ export const sidebarGroups = [
     items: [
       { key: 'home', label: '首页', icon: 'home', href: '/' },
       { key: 'recent', label: '最近对话', icon: 'chat', href: '/chat' },
-      { key: 'draw', label: '绘图', icon: 'sparkles', href: '/generate' },
       { key: 'roles', label: '我的角色', icon: 'pen', href: '/studio/list' },
     ],
   },
@@ -91,6 +90,5 @@ export const emptyStates = {
 export const bottomTabs = [
   { key: 'home', label: '首页', icon: 'home', href: '/' },
   { key: 'recent', label: '聊天', icon: 'chat', href: '/chat' },
-  { key: 'draw', label: '绘图', icon: 'sparkles', href: '/generate' },
   { key: 'me', label: '我的', icon: 'user', href: '/profile' },
 ]

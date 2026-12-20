@@ -18,6 +18,7 @@ import {
 } from './endpoints'
 import {
   mapCharacter,
+  mapCreation,
   mapLeaderUser,
   mapMessage,
   mapOrder,
@@ -261,6 +262,40 @@ export function useWithdrawLast(sessionId) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.chatMessages(sessionId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.chats })
+    },
+  })
+}
+
+/** 单条角色回复的 AI 创作：翻译 / 生图 / 语音；成功后把产物合并回当前消息缓存 */
+export function useMessageCreation(sessionId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ messageId, type, payload = {} }) => {
+      let raw
+      if (type === 'translation') {
+        raw = await chatsApi.translateMessage(sessionId, messageId, payload)
+      } else if (type === 'image') {
+        raw = await chatsApi.generateMessageImage(sessionId, messageId, payload)
+      } else if (type === 'voice') {
+        raw = await chatsApi.generateMessageVoice(sessionId, messageId, payload)
+      } else {
+        throw new Error(`不支持的创作类型：${type}`)
+      }
+
+      const creation = mapCreation(raw)
+      queryClient.setQueryData(queryKeys.chatMessages(sessionId), (old) => {
+        if (!Array.isArray(old)) return old
+        return old.map((message) => {
+          if (String(message.id) !== String(messageId)) return message
+          const current = Array.isArray(message.creations) ? message.creations : []
+          const rest = current.filter((item) => String(item.id) !== String(creation.id))
+          return {
+            ...message,
+            creations: [...rest, creation].sort((a, b) => Number(a.id) - Number(b.id)),
+          }
+        })
+      })
+      return creation
     },
   })
 }

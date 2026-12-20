@@ -28,13 +28,12 @@ import {
   SettingsPage,
   LeaderboardPage,
 } from '../pages/account'
-import { StudioPage, GeneratePage } from '../pages/creator'
+import { StudioPage } from '../pages/creator'
 import StudioEditorPage from '../pages/StudioEditorPage'
 
 const PAGE_COMPONENTS = {
   search: SearchPage,
   chatHistory: ChatHistoryPage,
-  generate: GeneratePage,
   studio: StudioPage,
   studioEditor: StudioEditorPage,
   profile: ProfilePage,

@@ -8,7 +8,7 @@ function MobileTabBar({ active, onSelect }) {
       {bottomTabs.map((item) => {
         const isMe = item.key === 'me'
         const isActive = isMe
-          ? !['home', 'recent', 'draw'].includes(active)
+          ? !['home', 'recent'].includes(active)
           : active === item.key
         return (
           <button

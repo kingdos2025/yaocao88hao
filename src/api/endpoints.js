@@ -66,6 +66,13 @@ export const chatsApi = {
     streamRequest(`/chats/${id}/regenerate`, payload, handlers),
   withdrawLast: (id) => del(`/chats/${id}/messages/last`),
   stop: (id) => post(`/chats/${id}/stop`),
+  /** 针对单条角色回复的 AI 创作（翻译 / 图片 / 语音） */
+  translateMessage: (chatId, messageId, payload = {}) =>
+    post(`/chats/${chatId}/messages/${messageId}/translate`, payload, { timeout: 90_000 }),
+  generateMessageImage: (chatId, messageId, payload = {}) =>
+    post(`/chats/${chatId}/messages/${messageId}/image`, payload, { timeout: 240_000 }),
+  generateMessageVoice: (chatId, messageId, payload = {}) =>
+    post(`/chats/${chatId}/messages/${messageId}/voice`, payload, { timeout: 90_000 }),
 }
 
 /* --------------------------- 任务 --------------------------- */
