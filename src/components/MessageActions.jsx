@@ -67,6 +67,9 @@ export default function MessageActions({
   mediaOptions,
   defaultVoiceId = 'female-shaonv',
   onVoiceChange,
+  imageModel = '',
+  ttsModel = '',
+  autoGenerate = null,
 }) {
   const creationMutation = useMessageCreation(sessionId)
   const [pending, setPending] = useState({})
@@ -77,6 +80,7 @@ export default function MessageActions({
   const [playTick, setPlayTick] = useState(0)
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false)
   const inFlight = useRef({})
+  const autoTriggeredRef = useRef('')
   const audioRef = useRef(null)
   const autoPlayRef = useRef(false)
   const copiedTimer = useRef(null)
@@ -151,6 +155,26 @@ export default function MessageActions({
     }
   }
 
+  // 对话后自动生成：只对刚完成的助手回复触发一次；由当前消息的生成流程负责 pending / 错误 / 结果缓存
+  useEffect(() => {
+    if (!autoGenerate) return
+    const key = `${message.id}:${autoGenerate.image ? '1' : '0'}:${autoGenerate.voice ? '1' : '0'}:${autoGenerate.imageModel || ''}:${autoGenerate.ttsModel || ''}`
+    if (autoTriggeredRef.current === key) return
+    autoTriggeredRef.current = key
+    if (autoGenerate.image && !image && !inFlight.current.image) {
+      void run('image', { model: autoGenerate.imageModel || imageModel || undefined })
+    }
+    if (autoGenerate.voice && !voice && !inFlight.current.voice) {
+      void run('voice', {
+        voice_id: pickVoice(),
+        model: autoGenerate.ttsModel || ttsModel || undefined,
+        format: 'mp3',
+      })
+    }
+    // 仅在自动生成目标或消息切换时检查；run/image/voice 等随渲染变化不应重复触发
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoGenerate, message.id])
+
   const closePanel = (type) => {
     if (type === 'voice') audioRef.current?.pause()
     if (type === 'image') setImagePreviewOpen(false)
@@ -198,12 +222,12 @@ export default function MessageActions({
       setDismissed((prev) => ({ ...prev, image: false }))
       return
     }
-    await run('image', {})
+    await run('image', { model: imageModel || undefined })
   }
 
   const handleRegenerateImage = async () => {
     await run('image', {
-      model: image?.model || undefined,
+      model: image?.model || imageModel || undefined,
       aspect_ratio: image?.params?.aspect_ratio || image?.result?.aspect_ratio || '1:1',
       prompt_optimizer: image?.params?.prompt_optimizer ?? true,
     })
@@ -224,7 +248,7 @@ export default function MessageActions({
       return
     }
     autoPlayRef.current = true
-    const created = await run('voice', { voice_id: pickVoice(), format: 'mp3' })
+    const created = await run('voice', { voice_id: pickVoice(), model: ttsModel || undefined, format: 'mp3' })
     if (created) setPlayTick((value) => value + 1)
     else autoPlayRef.current = false
   }
@@ -236,7 +260,7 @@ export default function MessageActions({
     autoPlayRef.current = true
     const created = await run('voice', {
       voice_id: voiceId,
-      model: voice?.model || undefined,
+      model: voice?.model || ttsModel || undefined,
       format: params.format || voice?.result?.format || 'mp3',
       speed: params.speed ?? 1,
       volume: params.volume ?? 1,

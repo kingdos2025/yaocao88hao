@@ -5,6 +5,7 @@ import {
   BookOpenText,
   Check,
   Cpu,
+  Image as ImageIcon,
   Loader2,
   Pencil,
   Plus,
@@ -16,11 +17,12 @@ import {
   UserPlus,
   UserRound,
   UsersRound,
+  Volume2,
   X,
 } from 'lucide-react'
 
 const TABS = [
-  { key: 'model', label: '文字模型', icon: Cpu },
+  { key: 'model', label: '模型设置', icon: Cpu },
   { key: 'persona', label: '我的人设', icon: UserRound },
   { key: 'memory', label: '长期记忆', icon: BookOpenText },
 ]
@@ -40,7 +42,8 @@ const uid = () => {
 
 /**
  * 对话设置抽屉：
- *  - 文字模型：模型连接 / 预设 / 发散度（temperature 0–2）
+ *  - 模型设置：文字模型（连接 / 预设 / 发散度）+ 图片模型 + 语音模型；
+ *    图片 / 语音模型下方可勾选“在对话后自动生成图片 / 语音”（写入会话 context）
  *  - 我的人设：账号级多人设库（新增 / 编辑 / 删除 / 设为默认），并切换当前对话使用哪一个人设
  *  - 长期记忆：选择额外世界书（保存到当前会话 world_book_ids）
  *
@@ -48,7 +51,7 @@ const uid = () => {
  *   preferences.personas / active_persona_id（账号人设库与默认人设）
  *   chats.context.persona_id（仅当前对话选择的人设）
  */
-export default function ChatSettingsSheet({ open, onOpenChange, options, preferences, session, saving = false, error = '', onSave }) {
+export default function ChatSettingsSheet({ open, onOpenChange, options, preferences, session, mediaOptions, saving = false, error = '', onSave }) {
   const [tab, setTab] = useState('model')
   const [initialized, setInitialized] = useState(false)
   const [model, setModel] = useState('')
@@ -56,6 +59,10 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
   const [temperature, setTemperature] = useState(0.8)
   const [presetId, setPresetId] = useState('')
   const [worldBookIds, setWorldBookIds] = useState([])
+  const [imageModel, setImageModel] = useState('')
+  const [ttsModel, setTtsModel] = useState('')
+  const [autoImage, setAutoImage] = useState(false)
+  const [autoVoice, setAutoVoice] = useState(false)
 
   // —— 多人设草稿 ——
   const [personas, setPersonas] = useState([])
@@ -69,6 +76,10 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
   const models = Array.isArray(options?.models) ? options.models : []
   const presets = Array.isArray(options?.presets) ? options.presets : []
   const books = Array.isArray(options?.world_books) ? options.world_books : []
+  const imageModels = Array.isArray(mediaOptions?.image_models) ? mediaOptions.image_models : []
+  const ttsModels = Array.isArray(mediaOptions?.tts_models) ? mediaOptions.tts_models : []
+  const imageAvailable = Boolean(mediaOptions?.image_configured) && imageModels.length > 0
+  const voiceAvailable = Boolean(mediaOptions?.tts_configured) && ttsModels.length > 0
 
   const personaReady = Array.isArray(preferences?.personas) || Array.isArray(options?.personas)
   const sourcePersonas = useMemo(() => {
@@ -106,6 +117,10 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
     setTemperature(Number(context.temperature ?? options?.defaults?.temperature ?? 0.8))
     setPresetId(session?.presetId != null ? String(session.presetId) : '')
     setWorldBookIds(Array.isArray(session?.worldBookIds) ? session.worldBookIds.map(String) : [])
+    setImageModel(imageModels.includes(context.image_model) ? context.image_model : (imageModels[0] || ''))
+    setTtsModel(ttsModels.includes(context.tts_model) ? context.tts_model : (ttsModels[0] || ''))
+    setAutoImage(Boolean(context.auto_image))
+    setAutoVoice(Boolean(context.auto_voice))
 
     const list = sourcePersonas
     const defaultId = list.some((p) => p.id === sourceDefaultId) ? sourceDefaultId : (list[0]?.id || '')
@@ -123,6 +138,20 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
     // 仅在打开抽屉时用当前会话 / 偏好初始化草稿，避免编辑时被后台刷新覆盖
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialized, personaReady, preferences, options, session])
+
+  // 媒体模型选项可能晚于抽屉打开才加载完成：仅在当前值不可用时补默认值，不覆盖用户刚选中的模型
+  useEffect(() => {
+    if (!open || !initialized) return
+    if (imageModels.length && !imageModels.includes(imageModel)) {
+      const fromContext = session?.context?.image_model
+      setImageModel(imageModels.includes(fromContext) ? fromContext : imageModels[0])
+    }
+    if (ttsModels.length && !ttsModels.includes(ttsModel)) {
+      const fromContext = session?.context?.tts_model
+      setTtsModel(ttsModels.includes(fromContext) ? fromContext : ttsModels[0])
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialized, mediaOptions, imageModel, ttsModel, session?.id])
 
   const selectedModelKey = useMemo(() => {
     const found = models.find((m) => m.value === model && (connectionId === '' || String(m.connection_id) === String(connectionId)))
@@ -320,6 +349,12 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
         preset_id: presetId ? Number(presetId) : null,
         world_book_ids: worldBookIds.map(Number).filter((n) => Number.isFinite(n)),
         persona_id: finalSelectedId || null,
+        context: {
+          image_model: imageModel || null,
+          tts_model: ttsModel || null,
+          auto_image: Boolean(autoImage),
+          auto_voice: Boolean(autoVoice),
+        },
       },
       {
         personas: personas.map((p) => ({
@@ -434,7 +469,85 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
                   <div className="cs-temp-scale"><span>0 · 严谨稳定</span><span>1 · 均衡</span><span>2 · 天马行空</span></div>
                 </div>
 
-                <p className="cs-note">保存后仅作用于当前对话；新建对话时会复制当前模型、温度、预设、世界书设置以及当前人设。</p>
+                <div className="cs-media-model" data-model-section="image">
+                  <label className="cs-field">
+                    <span><ImageIcon size={14} /> 图片模型</span>
+                    <select
+                      className="select cs-select"
+                      value={imageModel}
+                      onChange={(event) => setImageModel(event.target.value)}
+                      disabled={!imageAvailable || saving}
+                      aria-label="图片模型"
+                    >
+                      {!imageModels.length ? <option value="">暂无可用图片模型</option> : null}
+                      {imageModels.map((item) => (
+                        <option key={item} value={item}>{item}</option>
+                      ))}
+                    </select>
+                    <small>
+                      {imageAvailable
+                        ? '用于当前对话的角色回复配图：可在回复下方手动生成，也可勾选下方选项自动生成。'
+                        : '后台尚未配置可用的图片模型连接（或媒体选项仍在加载），暂不能生成图片。'}
+                    </small>
+                  </label>
+                  <label className={`cs-auto-check${autoImage ? ' is-checked' : ''}${!imageAvailable && !autoImage ? ' is-disabled' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={autoImage}
+                      onChange={(event) => setAutoImage(event.target.checked)}
+                      disabled={!imageAvailable && !autoImage}
+                      aria-label="在对话后自动生成图片"
+                    />
+                    <span className="cs-auto-check-text">
+                      <b>在对话后自动生成图片</b>
+                      <small>
+                        开启后，每次角色回复完成会自动按该回复内容生成一张配图，并显示在这条回复下方（会消耗生图额度，通常需 15–35 秒）。
+                        {!imageAvailable ? ' 当前未配置可用的图片模型，自动生成暂不可用。' : ''}
+                      </small>
+                    </span>
+                  </label>
+                </div>
+
+                <div className="cs-media-model" data-model-section="voice">
+                  <label className="cs-field">
+                    <span><Volume2 size={14} /> 语音模型</span>
+                    <select
+                      className="select cs-select"
+                      value={ttsModel}
+                      onChange={(event) => setTtsModel(event.target.value)}
+                      disabled={!voiceAvailable || saving}
+                      aria-label="语音模型"
+                    >
+                      {!ttsModels.length ? <option value="">暂无可用语音模型</option> : null}
+                      {ttsModels.map((item) => (
+                        <option key={item} value={item}>{item}</option>
+                      ))}
+                    </select>
+                    <small>
+                      {voiceAvailable
+                        ? '用于当前对话的角色回复语音合成；音色沿用你在消息操作栏或对话页选中的音色。'
+                        : '后台尚未配置可用的语音模型连接（或媒体选项仍在加载），暂不能合成语音。'}
+                    </small>
+                  </label>
+                  <label className={`cs-auto-check${autoVoice ? ' is-checked' : ''}${!voiceAvailable && !autoVoice ? ' is-disabled' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={autoVoice}
+                      onChange={(event) => setAutoVoice(event.target.checked)}
+                      disabled={!voiceAvailable && !autoVoice}
+                      aria-label="在对话后自动生成语音"
+                    />
+                    <span className="cs-auto-check-text">
+                      <b>在对话后自动生成语音</b>
+                      <small>
+                        开启后，每次角色回复完成会自动把该回复合成为语音，并显示在这条回复下方供你播放（会消耗语音合成额度，通常需 1–5 秒）。
+                        {!voiceAvailable ? ' 当前未配置可用的语音模型，自动生成暂不可用。' : ''}
+                      </small>
+                    </span>
+                  </label>
+                </div>
+
+                <p className="cs-note">保存后仅作用于当前对话；新建对话时会复制当前文字模型、图片模型、语音模型、自动生成开关、温度、预设、世界书设置以及当前人设。</p>
               </>
             ) : null}
 

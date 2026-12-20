@@ -11,7 +11,7 @@
 | 充值（先接 USDT） | 选套餐 → 创建订单 → 复制 TRC-20 收款地址与应付金额 → 转账后提交 TxID → 后端向链上核验 → 自动开通会员并发放赠送钻石；支持“我的订单 / 继续支付 / 取消订单” | `GET /payment-options`、`POST /orders`、`POST /orders/{id}/submit-tx`、`POST /orders/{id}/cancel`、`GET /orders`、`GET /orders/{id}` |
 | 任务 | 真实任务列表 / 每日聊天进度 / 北京时间重置倒计时 / 签到 / 领取奖励 / “去完成”行动入口；已完成任务可折叠展开；错误可重试 | `GET /tasks`、`POST /tasks/sign-in`、`POST /tasks/{id}/claim`、`GET /tasks/{id}/progress` |
 | 开始对话 | 给自己可见的角色自动建会话并落库显示角色 `first_mes` 开场白（替换 `{{char}}` / `{{user}}` 等变量）；可保留同一角色的多个会话并在聊天记录栏切换 | `POST /chats`、`GET /chats`、`GET /chats/{id}/messages` |
-| 对话设置 | “模型与设置”底部抽屉：文字模型（来自后台启用的对话连接）、提示词预设、Temperature 0–2（步进 0.05）、**我的人设库（最多 20 个账号级人设，可新建 / 编辑 / 删除 / 设为默认；每段对话独立切换当前使用的人设）**、长期记忆（多选额外世界书，写入会话 `world_book_ids`） | `GET /chat/options`、`PATCH/PUT /chats/{id}`、`PUT /preferences` |
+| 对话设置 | “模型与设置”底部抽屉：**模型设置** tab（文字模型 + 图片模型 + 语音模型，图片 / 语音模型下各有“在对话后自动生成图片 / 语音”勾选）、提示词预设、Temperature 0–2（步进 0.05）、**我的人设库（最多 20 个账号级人设，可新建 / 编辑 / 删除 / 设为默认；每段对话独立切换当前使用的人设）**、长期记忆（多选额外世界书，写入会话 `world_book_ids`） | `GET /chat/options`、`GET /media/options`、`PATCH/PUT /chats/{id}`、`PUT /preferences` |
 | AI 回话 | SSE 流式发送；**发送后立即在用户消息下方显示“AI 正在思考中”占位（旋转圆环 + 三点动画 + 等待/深入思考阶段文案 + 超过 3 秒显示已用时与停止提示），正文首 token 到达后自动切换为流式正文**；真实“停止生成”（调用后端 stop，写入共享取消标记，服务端中断上游并保存部分回复）；重新生成最后一轮（保留用户消息，删除其后的助手消息并重生成）；撤回最后一轮（删除最后一轮用户消息与助手回复，输入回填输入框）；新建 / 删除对话 | `POST /chats/{id}/messages`、`POST /chats/{id}/stop`、`POST /chats/{id}/regenerate`、`DELETE /chats/{id}/messages/last`、`DELETE /chats/{id}` |
 | AI 生图 / 生语音 | 对话页“AI 创作”底部抽屉：生成配图（模型 / 比例 / 提示词优化）与生成语音（音色 / TTS 模型 / 语速 / 格式），使用后台图片/TTS 连接与 `/media/options` 下发的选项，生成结果即时展示；AI 回复气泡的“朗读”使用 `resolveApiAsset` 拼接后端媒体 URL，修复跨源 404 | `GET /media/options`、`POST /images/generate`、`POST /voices/generate`、`GET /media/voices/{file}` |
 | 用户级角色创建 | 所有已登录用户都可以在工作室创建 / 编辑 / 删除自己的角色卡；编辑页支持回填、标签同步、本地封面图片上传（≤8MB，JPG/PNG/WebP/GIF）、草稿 / 仅链接可见 / 私密 / 公开可见性；发布前校验名称、至少 32 字创作者备注、描述或开场白；发布保留所选可见性，不再强制 public；草稿仅自己可见，同租户他人不能读写 / 编辑 / 发布别人的私密角色 | `POST /uploads/image`、`POST /characters`、`PUT /characters/{id}`、`POST /characters/{id}/publish`、`POST /characters/{id}/unpublish`、`DELETE /characters/{id}` |
@@ -140,6 +140,42 @@
 - 浏览器专项测试 **9 / 9 通过、控制台 0 未捕获错误**：真实发送后在处理前即捕获“AI 正在思考中”位于用户气泡下方、停止按钮 / 占位符联动、圆环与三点动画及状态语义、真实回复完成后指示器消失且消息落库 `assistant,user,assistant`；随后通过拦截 fetch 的模拟 SSE 验证完整深度思考链路：初始等待文案 → `thinking(phase=reasoning)` 切换思考模式文案 → 3 秒后“模型正在深入思考，已用时 3 秒；可点击右下角停止” → 正文 delta 替换占位 → done 后发送按钮恢复。测试临时用户 / 角色 / 会话已清理。
 - 截图：`docs/screenshots/user-flow/11-thinking-indicator.png`。
 
+### 4.3 模型设置：图片模型 / 语音模型 / 对话后自动生成（2026-12-20 傍晚）
+
+**界面（`src/components/ChatSettingsSheet.jsx`、`src/styles/flow-extras.css`）**
+
+- 对话设置首个 tab 文案由「文字模型」改为「**模型设置**」，其余 tab（我的人设 / 长期记忆）不变。
+- 「模型设置」内依次为：
+  1. **文字模型**（原有连接 / 提示词预设 / Temperature 0–2）；
+  2. **图片模型**：下拉选项来自 `GET /media/options.image_models`（生产为 `image-01`、`image-01-live`），默认选中会话 context 中保存的模型或列表首项；下方有复选框「**在对话后自动生成图片**」；
+  3. **语音模型**：下拉选项来自 `GET /media/options.tts_models`（生产为 `speech-2.8-hd`、`speech-2.8-turbo`、`speech-2.6-hd`、`speech-2.6-turbo`、`speech-02-hd`），默认选中会话保存值或首项；下方有复选框「**在对话后自动生成语音**」。
+- 每个复选框下方有说明（自动生成按回复内容、消耗相应额度、通常耗时 15–35 秒 / 1–5 秒）；当后台未配置对应模型连接（`image_configured` / `tts_configured` 为 false）时下拉为空、复选框禁用并提示未配置。媒体选项异步加载晚于抽屉打开时，会自动补默认值且不覆盖用户已选的有效模型。
+- 保存设置时写入当前会话 `chat_sessions.context`：
+  - `image_model`: 字符串（所选生图模型）
+  - `tts_model`: 字符串（所选 TTS 模型）
+  - `auto_image`: boolean（对话后自动生成图片）
+  - `auto_voice`: boolean（对话后自动生成语音）
+- 点击「新建对话」时，当前会话的图片模型 / 语音模型 / 两个自动生成开关会与原有文字模型、温度、预设、世界书、人设一起复制到新会话（`POST /chats` 的 `context` 字段，后端既有 context 合并逻辑直接持久化，无需迁移）。重新打开设置会正确回显。
+- 图片 / 语音模型选择同时用于回复下方的手动操作按钮：「生成图片」「生成语音」以及重新生成时都会把所选 `image_model` / `tts_model` 作为 `model` 传给消息级创作接口（`POST /chats/{chat}/messages/{message}/image|voice`）；音色沿用消息操作栏 / 对话页选中的音色。
+
+**对话后自动生成流程（`ChatView.jsx` + `MessageActions.jsx`）**
+
+- 发送消息 / 重新生成收到 SSE `done` 后记录 `message_id`；回复成功落库并刷新消息列表后，如果会话 `context.auto_image` / `auto_voice` 为 true 且对应模型连接可用，则把本轮助手消息 id 与所选模型交给 `MessageActions` 的自动生成逻辑（`scheduleAutoCreations` → `autoGenerate` prop）。
+- `MessageActions` 用 `autoTriggeredRef` 保证每条新回复的每种类型只自动触发一次；不额外产生聊天消息，结果继续使用既有的消息级 `MessageCreation` 数据：配图挂在回复下方、语音生成可播放音频（不会自动播放，需用户点击播放）。
+- 自动生成期间复用消息下方原有加载面板（`正在生成图片，通常需要 15–35 秒…` / `正在合成语音…`），失败时在面板显示上游错误并 toast，不影响文字回复本身；发送结束的“思考中”状态不会被 30 秒的生图耗时拖住。
+- 关闭自动生成开关后，新回复不会自动调用图片 / 语音接口；手动按钮仍可用并使用所选模型。停止生成（`stopped`）、报错或没有 `done.message_id` 的回复不会触发自动生成。
+- 后端无需新接口 / 新迁移：`PUT/PATCH /chats/{id}` 与 `POST /chats` 的 `context` 字段本就允许持久化上述键；`POST /chats/{chat}/messages/{message}/image|voice` 由 `MessageCreationController` / `MessageCreationService` 校验所选 `model` 并落库 `message_creations`。
+
+**验证（2026-12-20，生产后端 + 本地 Vite）**
+
+- 浏览器专项测试 **18 / 18 通过、控制台 0 未捕获错误**：
+  - tab 文案为「模型设置」；设置内依次出现文字模型、图片模型、语音模型及两个默认未勾选的复选框；下拉选项来自 `/media/options`（`image-01 / image-01-live`、5 个 TTS 模型）。
+  - 选择 `image-01-live` 与 `speech-2.8-turbo`、勾选两个自动生成开关并保存：`GET /chats/{id}` 的 context 落库四个字段；新建对话复制全部四个字段。
+  - 对话后自动触发：真实发送并收到助手回复后，前端分别调用 `POST /chats/{session}/messages/{assistantMessageId}/image` 与 `/voice`，请求体 `model` 分别为所选 `image-01-live` / `speech-2.8-turbo`；对应消息下方先出现两个加载面板，随后挂载配图与音频，模型标识正确，不新增聊天消息（仍为 `assistant,user,assistant`）。
+  - 重新打开设置正确回显勾选与模型；取消勾选保存后 context 的 `auto_image/auto_voice` 为 false，再发送新回复不会产生自动媒体请求；手动「生成图片 / 生成语音」仍使用所选模型并正常显示结果。
+  - 说明：由于生产 MiniMax Token Plan 当前仍处于 2056 用量上限，自动 / 手动媒体生成在测试中用 fetch 拦截消息级创作接口返回与真实 `MessageCreationResource` 同构的成功响应，以验证触发条件、请求参数、pending 状态、缓存挂载与 UI 展示；真实后端 `context` 保存 / 读取 / 复制与真实聊天回复均走生产接口。上游额度恢复后无需改代码即可真实生图 / 合成语音。
+- 截图：`docs/screenshots/user-flow/12-model-settings.png`（模型设置下半部：图片模型 / 语音模型与两个自动生成勾选）、`13-auto-media.png`（自动生成期间消息下方加载面板与语音结果，模型显示 `speech-2.8-turbo`）。
+
 ## 5. 角色创建与权限边界
 
 - 所有登录用户都可以创建角色卡；普通用户创建强制进入 `draft`、`source=created`，且不能通过 `PUT /characters/{id}` 的 `status` / `source` 字段绕过发布校验。
@@ -157,6 +193,7 @@
 - **前端浏览器端到端 UI 测试 29 项全部通过、控制台 0 未捕获错误**：任务中心真实进度 / 签到 / 领取、工作室编辑回填 / 本地封面上传入口 / 保存并发布保持 private、对话自动建会话与开场白、对话设置（模型下拉 / 温度 1.15 保存 / 我的人设写入偏好 / 长期记忆 tab）、AI 创作工具双 tab 与真实 TTS 请求的错误展示、发送消息 SSE / 重新生成 / 撤回 / 新建对话、会员中心 USDT 支付方式、支付弹窗（金额 / 地址 / 倒计时 / 非法 TxID 本地校验 / 取消订单）、我的订单列表。
 - **多人设追加测试**：后端 API 19 / 19 通过，浏览器 UI 14 / 14 通过（2026-12-20，详见第 4.1 节）。
 - **思考中状态提示追加测试**：浏览器 UI 9 / 9 通过（真实发送 + 模拟思考模式 / 长等待，详见第 4.2 节）。
+- **模型设置与自动生成追加测试**：浏览器 UI 18 / 18 通过（模型设置 / 自动生成触发 / 结果挂载 / 关闭开关 / 手动按钮模型传递，详见第 4.3 节）。
   - 测试时 MiniMax 生图 / TTS 上游均返回 `2056 已达到 Token Plan 用量上限`：对话页 AI 创作抽屉正确展示可读错误且无静默失败；补充直测 `POST /images/generate` 与 `POST /voices/generate` 同样返回该上游 502 错误。生图 / 语音的模型与音色选项、请求链路、错误展示均已验证；此前既有额度正常时已实测生成真实图片与 MP3。额度恢复后即可用，本次没有为了绕过额度限制而修改上游或后端。
 - `npm run build` 通过；后端全部改动 PHP 文件经 `php-parser` 语法检查通过。
 

@@ -156,12 +156,15 @@ export default function ChatView({ char, onBack }) {
   const [generating, setGenerating] = useState(false)
   const [thinkingPhase, setThinkingPhase] = useState('waiting')
   const [thinkingSeconds, setThinkingSeconds] = useState(0)
+  // 本轮回复完成后需要自动生成的媒体类型（仅作用于新完成的这条助手消息）
+  const [autoTarget, setAutoTarget] = useState(null)
   const bodyRef = useRef(null)
   const textareaRef = useRef(null)
   const streamingRef = useRef(false)
   const abortRef = useRef(null)
   const partialRef = useRef('')
   const stoppedRef = useRef(false)
+  const doneMessageIdRef = useRef(null)
   const aliveRef = useRef(true)
 
   const addOptimistic = useCallback((message) => {
@@ -176,6 +179,7 @@ export default function ChatView({ char, onBack }) {
     setThinkingPhase('waiting')
     setThinkingSeconds(0)
     setStopping(false)
+    setAutoTarget(null)
   }, [sessionId, char.id])
 
   const serverVisible = useMemo(
@@ -264,8 +268,9 @@ export default function ChatView({ char, onBack }) {
         setThinkingPhase('reasoning')
       } else if (event.type === 'error') {
         throw new Error(event.message || '模型返回错误')
-      } else if (event.type === 'done' && event.stopped) {
-        stoppedRef.current = true
+      } else if (event.type === 'done') {
+        if (event.stopped) stoppedRef.current = true
+        if (event.message_id != null) doneMessageIdRef.current = event.message_id
       }
     },
   })
@@ -275,6 +280,29 @@ export default function ChatView({ char, onBack }) {
     if (abortRef.current === controller) abortRef.current = null
     setStopping(false)
     setGenerating(false)
+  }
+
+  /**
+   * 角色回复成功落库后，按当前会话设置触发自动配图 / 自动语音。
+   * 只把本轮消息 id 交给 MessageActions，由其已有的生成流程负责 pending 面板、错误提示与结果缓存；
+   * 不阻塞发送结束，也不把媒体生成耗时算进“思考中”。
+   */
+  const scheduleAutoCreations = (messageId) => {
+    if (!messageId || stoppedRef.current) return
+    const context = session?.context || {}
+    if (!context.auto_image && !context.auto_voice) return
+    const imageModels = Array.isArray(mediaOptions?.image_models) ? mediaOptions.image_models : []
+    const ttsModels = Array.isArray(mediaOptions?.tts_models) ? mediaOptions.tts_models : []
+    const wantImage = Boolean(context.auto_image) && Boolean(mediaOptions?.image_configured) && imageModels.length > 0
+    const wantVoice = Boolean(context.auto_voice) && Boolean(mediaOptions?.tts_configured) && ttsModels.length > 0
+    if (!wantImage && !wantVoice) return
+    setAutoTarget({
+      messageId: String(messageId),
+      image: wantImage,
+      voice: wantVoice,
+      imageModel: imageModels.includes(context.image_model) ? context.image_model : (imageModels[0] || ''),
+      ttsModel: ttsModels.includes(context.tts_model) ? context.tts_model : (ttsModels[0] || ''),
+    })
   }
 
   const send = async () => {
@@ -293,11 +321,13 @@ export default function ChatView({ char, onBack }) {
 
     streamingRef.current = true
     stoppedRef.current = false
+    doneMessageIdRef.current = null
     partialRef.current = ''
     stream.reset()
     setGenerating(true)
     setThinkingPhase('waiting')
     setThinkingSeconds(0)
+    setAutoTarget(null)
 
     const controller = new AbortController()
     abortRef.current = controller
@@ -311,9 +341,11 @@ export default function ChatView({ char, onBack }) {
       if (!aliveRef.current) return
       await refetchMessages?.()
       if (!aliveRef.current) return
+      const doneId = doneMessageIdRef.current
       if (stoppedRef.current) toast('已停止生成')
       stream.finish()
       setOptimistic([])
+      if (!stoppedRef.current) scheduleAutoCreations(doneId)
     } catch (err) {
       if (!aliveRef.current) return
       stream.finish()
@@ -352,11 +384,13 @@ export default function ChatView({ char, onBack }) {
     setRegeneratingId(lastAssistant?.id ?? null)
     streamingRef.current = true
     stoppedRef.current = false
+    doneMessageIdRef.current = null
     partialRef.current = ''
     stream.reset()
     setGenerating(true)
     setThinkingPhase('waiting')
     setThinkingSeconds(0)
+    setAutoTarget(null)
     const controller = new AbortController()
     abortRef.current = controller
     try {
@@ -368,9 +402,11 @@ export default function ChatView({ char, onBack }) {
       if (!aliveRef.current) return
       await refetchMessages?.()
       if (!aliveRef.current) return
+      const doneId = doneMessageIdRef.current
       if (stoppedRef.current) toast('已停止重新生成')
       stream.finish()
       setOptimistic([])
+      if (!stoppedRef.current) scheduleAutoCreations(doneId)
     } catch (err) {
       if (!aliveRef.current) return
       stream.finish()
@@ -412,6 +448,7 @@ export default function ChatView({ char, onBack }) {
     creatingRef.current = true
     setCreatingChat(true)
     try {
+      const sourceContext = session?.context || {}
       const created = await chatsApi.create({
         character_id: Number(characterId),
         title: char.title,
@@ -421,6 +458,12 @@ export default function ChatView({ char, onBack }) {
         model: model || null,
         temperature: Number(temperature),
         persona_id: session?.context?.persona_id || null,
+        context: {
+          image_model: sourceContext.image_model || null,
+          tts_model: sourceContext.tts_model || null,
+          auto_image: Boolean(sourceContext.auto_image),
+          auto_voice: Boolean(sourceContext.auto_voice),
+        },
       })
       setFallbackSession(mapSession(created))
       setSessionId(String(created.id))
@@ -428,6 +471,7 @@ export default function ChatView({ char, onBack }) {
       setRegeneratingId(null)
       setError(null)
       setStopping(false)
+      setAutoTarget(null)
       stream.reset()
       window.history.replaceState(null, '', `/chat/${characterId}?session=${created.id}`)
       queryClient.invalidateQueries({ queryKey: queryKeys.chats })
@@ -485,6 +529,10 @@ export default function ChatView({ char, onBack }) {
   const hasAssistantMessages = (serverMessages || []).some((m) => m.role === 'assistant')
   const lastAssistant = [...(serverMessages || [])].reverse().find((m) => m.role === 'assistant')
   const streaming = generating || stream.isStreaming
+  const imageModels = Array.isArray(mediaOptions?.image_models) ? mediaOptions.image_models : []
+  const ttsModels = Array.isArray(mediaOptions?.tts_models) ? mediaOptions.tts_models : []
+  const sessionImageModel = imageModels.includes(session?.context?.image_model) ? session.context.image_model : ''
+  const sessionTtsModel = ttsModels.includes(session?.context?.tts_model) ? session.context.tts_model : ''
   const personaOptions = Array.isArray(chatOptions?.personas) ? chatOptions.personas : []
   const sessionPersonaId = session?.context?.persona_id || null
   const currentPersona = personaOptions.find((item) => item.id === sessionPersonaId)
@@ -626,6 +674,9 @@ export default function ChatView({ char, onBack }) {
                           mediaOptions={mediaOptions}
                           defaultVoiceId={localVoice}
                           onVoiceChange={setLocalVoice}
+                          imageModel={sessionImageModel}
+                          ttsModel={sessionTtsModel}
+                          autoGenerate={autoTarget && autoTarget.messageId === String(m.id) ? autoTarget : null}
                         />
                       ) : null}
                     </>
@@ -797,6 +848,7 @@ export default function ChatView({ char, onBack }) {
         options={chatOptions}
         preferences={preferences}
         session={session}
+        mediaOptions={mediaOptions}
         saving={savingSettings}
         error={settingsError}
         onSave={saveSettings}

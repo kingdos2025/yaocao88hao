@@ -1650,3 +1650,60 @@
     font-size: 12.5px;
   }
 }
+
+/* ---- 对话设置：图片模型 / 语音模型 / 对话后自动生成 ---- */
+.cs-media-model {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 11px;
+  border-top: 1px solid var(--app-divider);
+}
+.cs-auto-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--app-divider);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.cs-auto-check:hover:not(.is-disabled) {
+  border-color: rgba(157, 134, 253, 0.38);
+}
+.cs-auto-check.is-checked {
+  border-color: rgba(157, 134, 253, 0.5);
+  background: rgba(157, 134, 253, 0.095);
+}
+.cs-auto-check.is-disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+.cs-auto-check input[type='checkbox'] {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  accent-color: var(--app-primary);
+  cursor: inherit;
+}
+.cs-auto-check-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cs-auto-check-text b {
+  color: var(--app-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.cs-auto-check-text small {
+  color: var(--app-text-tertiary);
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
