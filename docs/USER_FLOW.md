@@ -13,6 +13,7 @@
 | 开始对话 | 给自己可见的角色自动建会话并落库显示角色 `first_mes` 开场白（替换 `{{char}}` / `{{user}}` 等变量）；可保留同一角色的多个会话并在聊天记录栏切换 | `POST /chats`、`GET /chats`、`GET /chats/{id}/messages` |
 | 对话设置 | “模型与设置”底部抽屉：**模型设置** tab（文字模型 + 图片模型 + 语音模型，图片 / 语音模型下各有“在对话后自动生成图片 / 语音”勾选）、提示词预设、Temperature 0–2（步进 0.05）、**我的人设库（最多 20 个账号级人设，可新建 / 编辑 / 删除 / 设为默认；每段对话独立切换当前使用的人设）**、长期记忆（多选额外世界书，写入会话 `world_book_ids`） | `GET /chat/options`、`GET /media/options`、`PATCH/PUT /chats/{id}`、`PUT /preferences` |
 | AI 回话 | SSE 流式发送；**发送后立即在用户消息下方显示“AI 正在思考中”占位（旋转圆环 + 三点动画 + 等待/深入思考阶段文案 + 超过 3 秒显示已用时与停止提示），正文首 token 到达后自动切换为流式正文**；真实“停止生成”（调用后端 stop，写入共享取消标记，服务端中断上游并保存部分回复）；重新生成最后一轮（保留用户消息，删除其后的助手消息并重生成）；撤回最后一轮（删除最后一轮用户消息与助手回复，输入回填输入框）；新建 / 删除对话；**AI 回复楼层壁纸（初始角色封面，生成配图楼层切换为该图，未生成配图楼层继承上一层）+ 自动生成语音后自动播放朗读** | `POST /chats/{id}/messages`、`POST /chats/{id}/stop`、`POST /chats/{id}/regenerate`、`DELETE /chats/{id}/messages/last`、`DELETE /chats/{id}`、`POST /chats/{id}/messages/{message}/image`、`POST /chats/{id}/messages/{message}/voice` |
+| 对话楼层定位条 | 对话窗口右侧悬浮刻度导航（类似 DeepSeek 网页版）：每个助手回复楼层（含初始欢迎语）一个短横线刻度，当前阅读楼层为更宽的紫色高亮条；点击刻度平滑滚动到对应楼层，滚动时自动更新当前楼层并支持底部规则；只有 1 个楼层时隐藏，楼层多时定位条自身可滚动 | 前端本地计算（无新增接口） |
 | AI 生图 / 生语音 | 对话页“AI 创作”底部抽屉：生成配图（模型 / 比例 / 提示词优化）与生成语音（音色 / TTS 模型 / 语速 / 格式），使用后台图片/TTS 连接与 `/media/options` 下发的选项，生成结果即时展示；AI 回复气泡的“朗读”使用 `resolveApiAsset` 拼接后端媒体 URL，修复跨源 404 | `GET /media/options`、`POST /images/generate`、`POST /voices/generate`、`GET /media/voices/{file}` |
 | 用户级角色创建 | 所有已登录用户都可以在工作室创建 / 编辑 / 删除自己的角色卡；编辑页支持回填、标签同步、本地封面图片上传（≤8MB，JPG/PNG/WebP/GIF）、草稿 / 仅链接可见 / 私密 / 公开可见性；发布前校验名称、至少 32 字创作者备注、描述或开场白；发布保留所选可见性，不再强制 public；草稿仅自己可见，同租户他人不能读写 / 编辑 / 发布别人的私密角色 | `POST /uploads/image`、`POST /characters`、`PUT /characters/{id}`、`POST /characters/{id}/publish`、`POST /characters/{id}/unpublish`、`DELETE /characters/{id}` |
 
@@ -206,6 +207,35 @@
   - 说明：生产 MiniMax 上游额度仍限制真实生图 / TTS，以上媒体返回使用与真实资源同构的测试数据（配图为 SVG data URL、语音为测试 URL，并模拟 GET 消息列表保留已落库创作）；壁纸计算、播放调用、持久化字段与真实回复均走当前生产 / 本地代码，额度恢复后无需改代码。
 - 截图：`docs/screenshots/user-flow/14-floor-wallpaper-cover.png`（初始封面楼层 + 配图生成中沿用封面）、`15-floor-wallpaper-generated.png`（当前楼层切换为生成配图壁纸）、`16-floor-wallpaper-inherited.png`（无配图的新楼层继承上一层生成配图，链为 cover → generated → inherited）。
 
+### 4.5 对话楼层定位条（2026-12-20 晚）
+
+**界面与交互（`src/components/ChatView.jsx`、`src/styles/flow-extras.css`）**
+
+- 在 `.chat-shell` 内新增绝对定位的 `.chat-floor-nav`（`top: 48%`，右侧 6px，垂直居中），悬浮在对话窗口右侧边缘；外框 `pointer-events: none` 不拦截聊天区滚动，只有刻度按钮可点击。它不占文档流高度，对话区不会因此跳动。
+- 楼层刻度：`.chat-floor-tick` 默认显示 10px × 2px 的圆角细横线（`rgba(231,228,242,.28)`）；当前楼层的刻度变为 20px × 4px 的紫色高亮短条（`var(--app-primary)`）并带柔和光晕；悬浮 / 键盘聚焦时横线变长提亮；每个按钮有 `aria-label="跳到第 N 层：<摘要>"`、`title` 悬浮提示与当前楼层的 `aria-current="true"`（`aria-label` / `title` 摘要取助手回复正文前 20 字并剥离常见 Markdown 符号）。
+- **每个助手回复楼层一个刻度**（含初始欢迎语，与楼层壁纸的“楼层”定义一致）；用户消息不单独占刻度。仅 1 个欢迎语楼层时不显示定位条，出现第一条角色回复（≥2 个助手楼层）后自动显示；新回复、重新生成、撤回 / 删除消息时刻度同步增删。
+- 给右侧刻度预留气泡空间：`.chat-shell.has-floor-nav .chat-thread { padding-right: 36px; }`（移动端 ≤640px 为 27px、定位条宽 24px），避免用户消息或长回复贴到刻度上；聊天区仍可正常滚动。
+- 楼层多时 `.chat-floor-nav-list` 限制最大高度（`min(46vh, 340px)`，移动端 `min(40vh, 280px)`）并可纵向滚动（隐藏滚动条，滚动事件不向外穿透）；每个刻度的高度用内联 `--floor-tick-step` 自适应（9–18px，楼层越多越紧凑），100 个楼层也不会溢出视口。
+
+**定位 / 当前楼层算法（`ChatView`）**
+
+- `floorMarkers` 从 `ordered`（已落库助手消息 + 乐观助手消息）中的 `assistant` 消息派生，每条消息的 `.msg` 带 `data-floor-id="<messageId>"` 作为滚动锚点；`ordered.map` 的助手消息、流式占位分别由 `data-floor-id` / `has-floor-wallpaper` 结构保持原有行为。
+- `updateActiveFloor()` 使用用户阅读线（`.chat-body` 顶部下方 `clientHeight * 0.38` 处）判断当前楼层：最后一个顶部越过阅读线的楼层高亮；若滚动到底（距底部 <4px）则高亮最后一层。滚动事件 `handleBodyScroll` 中调用，同时由 `ResizeObserver`（观察 `.chat-body`）、窗口 `resize` 与 `ordered` / `sessionId` / `isLoading` 变化后在 `requestAnimationFrame` 中刷新；因此新回复自动吸底、展开攻略、壁纸加载、卸载消息等导致布局变化后当前刻度都保持正确。
+- 点击刻度 `jumpToFloor(floorId)`：计算目标楼层并 `bodyRef.current.scrollTo({ top, behavior: 'smooth' })`，将目标滚动到对话区上方约 16% 处（偏移 20–88px 自适应）；立即把 `activeFloorId` 设为目标楼层。
+- 点击高亮锁定：`floorJumpPinRef` 记录 `{ id, targetTop, until }`。平滑滚动期间（950ms 内）保持点击楼层高亮；滚动结束后只要 `scrollTop` 仍停留在 `targetTop`（未再手动滚动）就继续保留该楼层高亮。若点击的楼层靠近底部、滚动被夹在最后一段无法对齐到上方，也仍然高亮用户点击的楼层而不是误跳到最后一层；用户再次手动滚动使 `scrollTop` 离开目标位置后，pin 自动清除并恢复阅读线 / 底部规则。切换会话或角色时清除高亮与 pin。
+- 只有在有 ≥2 个助手楼层时才渲染定位条；空会话、加载中、没有助手消息时不显示；不新增任何后端接口或数据字段，纯前端基于现有消息列表与滚动位置计算。
+
+**验证（2026-12-20，生产后端 + 本地 Vite）**
+
+- 浏览器专项测试 **13 / 13 通过、控制台 0 未捕获错误**（临时用户 43、带 1395 字长欢迎语的临时角色 305、会话 62 已清理）：用真实生产接口创建角色并真实发送 3 条消息，形成 4 个助手楼层（欢迎语 + 3 条真实回复）。
+  - 仅 1 个欢迎语楼层时 `.chat-floor-nav` 不存在，且对话区已可滚动（scrollHeight 1347 / clientHeight 415）。
+  - 第 1 条回复后定位条出现且 2 个刻度，高亮第 2 层并带 `aria-current`；第 2、3 条回复后依次变为 3、4 个刻度并从底部自动高亮最后一层；`aria-label` / `title` 带楼层序号和摘要；默认刻度 `10px×2px`、当前刻度 `20px×4px` 紫色。
+  - 定位条 `position: absolute`、右侧距 `.chat-shell` 6px、`.chat-shell.has-floor-nav` 生效且 `.chat-thread` 右内边距 36px；外框 `pointer-events: none`、按钮 `auto`，不遮挡滚动。
+  - 点击第 1 个刻度：滚动位置从 1443 回到 0，欢迎语楼层顶部位于对话区上方 20px，活动刻度切到第 1 层并平滑定位。
+  - 点击第 2 个刻度：滚动到 1344（比点击前明显下移），第 2 个助手楼层顶部位于对话区上方 67px，活动刻度为第 2 层（该位置距底部仅 99px，验证点击锁定不会因接近底部而误跳最后一层）。
+  - 手动 `scrollTop = 0`：当前楼层自动切回第 1 层；手动滚到距底 90px（越过阅读线且未触发原有 80px 吸底）：当前楼层自动切到第 2 层；手动滚到底部：当前楼层自动切回最后一层（第 4 层）。
+- 截图：`docs/screenshots/user-flow/17-floor-nav-bottom.png`（4 个楼层刻度，底部当前楼层高亮）、`18-floor-nav-top.png`（点击欢迎语定位后顶部楼层高亮）。
+
 ## 5. 角色创建与权限边界
 
 - 所有登录用户都可以创建角色卡；普通用户创建强制进入 `draft`、`source=created`，且不能通过 `PUT /characters/{id}` 的 `status` / `source` 字段绕过发布校验。
@@ -225,6 +255,7 @@
 - **思考中状态提示追加测试**：浏览器 UI 9 / 9 通过（真实发送 + 模拟思考模式 / 长等待，详见第 4.2 节）。
 - **模型设置与自动生成追加测试**：浏览器 UI 18 / 18 通过（模型设置 / 自动生成触发 / 结果挂载 / 关闭开关 / 手动按钮模型传递，详见第 4.3 节）。
 - **楼层壁纸与自动朗读追加测试**：浏览器 UI 17 / 17 通过（初始封面 → 生成配图设为本楼层壁纸 → 无配图楼层继承上一层；自动语音完成后自动调用播放朗读，详见第 4.4 节）。
+- **对话楼层定位条追加测试**：浏览器 UI 13 / 13 通过（真实 4 个助手楼层、刻度显示 / 高亮样式 / 点击平滑定位 / 阅读线滚动跟踪 / 底部规则，详见第 4.5 节）。
   - 测试时 MiniMax 生图 / TTS 上游均返回 `2056 已达到 Token Plan 用量上限`：对话页 AI 创作抽屉正确展示可读错误且无静默失败；补充直测 `POST /images/generate` 与 `POST /voices/generate` 同样返回该上游 502 错误。生图 / 语音的模型与音色选项、请求链路、错误展示均已验证；此前既有额度正常时已实测生成真实图片与 MP3。额度恢复后即可用，本次没有为了绕过额度限制而修改上游或后端。
 - `npm run build` 通过；后端全部改动 PHP 文件经 `php-parser` 语法检查通过。
 

@@ -71,6 +71,17 @@ const wallpaperFromMessage = (message) => {
   return ''
 }
 
+/** 楼层定位条悬浮提示用的纯文本摘要 */
+const floorPreviewText = (content) => {
+  const text = String(content || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*_`~|\-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!text) return '角色回复'
+  return text.length > 20 ? `${text.slice(0, 20)}…` : text
+}
+
 export default function ChatView({ char, onBack }) {
   const characterId = char.backendId ?? char.id
   const queryClient = useQueryClient()
@@ -176,6 +187,7 @@ export default function ChatView({ char, onBack }) {
   const [thinkingSeconds, setThinkingSeconds] = useState(0)
   // 本轮回复完成后需要自动生成的媒体类型（仅作用于新完成的这条助手消息）
   const [autoTarget, setAutoTarget] = useState(null)
+  const [activeFloorId, setActiveFloorId] = useState(null)
   const bodyRef = useRef(null)
   const textareaRef = useRef(null)
   const streamingRef = useRef(false)
@@ -184,6 +196,7 @@ export default function ChatView({ char, onBack }) {
   const stoppedRef = useRef(false)
   const doneMessageIdRef = useRef(null)
   const aliveRef = useRef(true)
+  const floorJumpPinRef = useRef({ id: null, until: 0 })
 
   const addOptimistic = useCallback((message) => {
     setOptimistic((prev) => [...prev, message])
@@ -198,6 +211,8 @@ export default function ChatView({ char, onBack }) {
     setThinkingSeconds(0)
     setStopping(false)
     setAutoTarget(null)
+    setActiveFloorId(null)
+    floorJumpPinRef.current = { id: null, targetTop: 0, until: 0 }
   }, [sessionId, char.id])
 
   const serverVisible = useMemo(
@@ -207,6 +222,17 @@ export default function ChatView({ char, onBack }) {
   const ordered = useMemo(
     () => [...serverVisible, ...optimistic].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)),
     [serverVisible, optimistic],
+  )
+  // 每条助手回复是一个可定位的对话楼层（含初始欢迎语）；用户消息不单独占刻度
+  const floorMarkers = useMemo(
+    () => ordered
+      .filter((message) => message?.role === 'assistant')
+      .map((message, index) => ({
+        id: String(message.id),
+        index: index + 1,
+        preview: floorPreviewText(message.content),
+      })),
+    [ordered],
   )
   const isLoading = sessionsLoading || (Boolean(sessionId) && messagesLoading && !(serverMessages || []).length)
 
@@ -249,11 +275,83 @@ export default function ChatView({ char, onBack }) {
     setAtBottom(true)
   }, [char.id])
 
+  /** 根据阅读线（滚动视口上方约 38% 处）更新当前楼层；滚动到底时高亮最后一层 */
+  const updateActiveFloor = useCallback(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const nodes = Array.from(el.querySelectorAll('[data-floor-id]'))
+    if (!nodes.length) {
+      setActiveFloorId(null)
+      return
+    }
+    const now = Date.now()
+    const pinned = floorJumpPinRef.current
+    if (pinned.id) {
+      const pinnedNode = nodes.some((node) => node.dataset.floorId === pinned.id)
+      // 点击跳转期间（平滑滚动中）或停在点击的目标位置未再手动滚动时，保留用户选中的楼层高亮。
+      // 若目标楼层在底部无法对齐到上方、滚动被夹在最后一段，也仍然高亮用户点击的那一层。
+      if (pinnedNode && (pinned.until > now || Math.abs(el.scrollTop - (pinned.targetTop || 0)) < 2)) {
+        setActiveFloorId(pinned.id)
+        return
+      }
+      floorJumpPinRef.current = { id: null, targetTop: 0, until: 0 }
+    }
+    const bodyRect = el.getBoundingClientRect()
+    const readingLine = bodyRect.top + el.clientHeight * 0.38
+    let current = nodes[0].dataset.floorId
+    for (const node of nodes) {
+      if (node.getBoundingClientRect().top <= readingLine) current = node.dataset.floorId
+      else break
+    }
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 4) {
+      current = nodes[nodes.length - 1].dataset.floorId
+    }
+    setActiveFloorId((prev) => (prev === current ? prev : current))
+  }, [])
+
   const handleBodyScroll = () => {
     const el = bodyRef.current
     if (!el) return
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80
     setAtBottom((prev) => (prev === near ? prev : near))
+    updateActiveFloor()
+  }
+
+  // 消息增删 / 换会话 / 布局变化（如展开攻略、加载壁纸）后刷新当前楼层
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const frame = requestAnimationFrame(updateActiveFloor)
+    const observer = typeof ResizeObserver !== 'undefined' && bodyRef.current
+      ? new ResizeObserver(updateActiveFloor)
+      : null
+    if (observer) observer.observe(bodyRef.current)
+    window.addEventListener('resize', updateActiveFloor)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer?.disconnect()
+      window.removeEventListener('resize', updateActiveFloor)
+    }
+  }, [ordered, sessionId, isLoading, updateActiveFloor])
+
+  /** 点击定位条刻度：平滑滚动把目标楼层带到对话区上方；未再滚动前固定高亮用户点击的楼层 */
+  const jumpToFloor = (floorId) => {
+    const el = bodyRef.current
+    if (!el) return
+    const target = Array.from(el.querySelectorAll('[data-floor-id]')).find((node) => node.dataset.floorId === floorId)
+    if (!target) return
+    setActiveFloorId(floorId)
+    const bodyRect = el.getBoundingClientRect()
+    const targetRect = target.getBoundingClientRect()
+    const offset = Math.min(88, Math.max(20, el.clientHeight * 0.16))
+    const targetTop = Math.max(0, Math.min(
+      el.scrollTop + targetRect.top - bodyRect.top - offset,
+      Math.max(0, el.scrollHeight - el.clientHeight),
+    ))
+    floorJumpPinRef.current = { id: floorId, targetTop, until: Date.now() + 950 }
+    el.scrollTo({
+      top: targetTop,
+      behavior: 'smooth',
+    })
   }
 
   const resize = () => {
@@ -551,6 +649,11 @@ export default function ChatView({ char, onBack }) {
   const ttsModels = Array.isArray(mediaOptions?.tts_models) ? mediaOptions.tts_models : []
   const sessionImageModel = imageModels.includes(session?.context?.image_model) ? session.context.image_model : ''
   const sessionTtsModel = ttsModels.includes(session?.context?.tts_model) ? session.context.tts_model : ''
+  const showFloorNav = floorMarkers.length >= 2
+  const floorTickStep = Math.max(9, Math.min(18, Math.floor(300 / Math.max(floorMarkers.length, 1))))
+  const currentFloorId = floorMarkers.some((floor) => floor.id === activeFloorId)
+    ? activeFloorId
+    : (floorMarkers[floorMarkers.length - 1]?.id || null)
   const personaOptions = Array.isArray(chatOptions?.personas) ? chatOptions.personas : []
   const sessionPersonaId = session?.context?.persona_id || null
   const currentPersona = personaOptions.find((item) => item.id === sessionPersonaId)
@@ -639,7 +742,7 @@ export default function ChatView({ char, onBack }) {
         </div>
       </aside>
 
-      <div className="chat-shell">
+      <div className={`chat-shell${showFloorNav ? ' has-floor-nav' : ''}`}>
         {/* 会话头 */}
         <header className="chat-head">
           <button type="button" className="chat-icon-btn" onClick={onBack} aria-label="返回">
@@ -714,7 +817,11 @@ export default function ChatView({ char, onBack }) {
             {ordered.map((m) => {
               const wallpaper = m.role === 'assistant' ? floorWallpapers.map.get(String(m.id)) : null
               return (
-              <div key={m.id} className={`msg${m.role === 'user' ? ' is-user' : ''}`}>
+              <div
+                key={m.id}
+                className={`msg${m.role === 'user' ? ' is-user' : ''}`}
+                data-floor-id={m.role === 'assistant' ? String(m.id) : undefined}
+              >
                 <div
                   className={`bubble ${m.role === 'user' ? 'is-user' : 'is-ai'}${wallpaper?.url ? ' has-floor-wallpaper' : ''}`}
                   data-wallpaper-source={wallpaper?.source || undefined}
@@ -786,6 +893,34 @@ export default function ChatView({ char, onBack }) {
             )}
           </div>
         </div>
+
+        {showFloorNav ? (
+          <nav
+            className="chat-floor-nav"
+            aria-label="对话楼层定位"
+            data-active-floor={currentFloorId || undefined}
+          >
+            <div
+              className="chat-floor-nav-list"
+              style={{ '--floor-tick-step': `${floorTickStep}px` }}
+            >
+              {floorMarkers.map((floor) => {
+                const active = floor.id === currentFloorId
+                return (
+                  <button
+                    key={floor.id}
+                    type="button"
+                    className={`chat-floor-tick${active ? ' is-active' : ''}`}
+                    aria-label={`跳到第 ${floor.index} 层：${floor.preview}`}
+                    aria-current={active ? 'true' : undefined}
+                    title={`第 ${floor.index} 层 · ${floor.preview}`}
+                    onClick={() => jumpToFloor(floor.id)}
+                  />
+                )
+              })}
+            </div>
+          </nav>
+        ) : null}
 
         {/* 预设开场白（角色没有 first_mes 时展示快捷开场） */}
         {ordered.length === 0 && !streaming && !hasAssistantMessages && session ? (

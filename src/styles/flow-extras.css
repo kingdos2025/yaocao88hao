@@ -1744,3 +1744,100 @@
     radial-gradient(ellipse at top right, rgba(157, 134, 253, 0.16), transparent 62%);
   pointer-events: none;
 }
+
+/* ==================================================================
+ * 对话楼层定位条：对话区右侧的刻度导航
+ *   每个助手回复楼层（含初始欢迎语）一个刻度；当前阅读楼层紫色高亮。
+ *   点击刻度平滑定位到对应楼层；刻度多时定位条自身可滚动，不占聊天宽度。
+ * ================================================================== */
+.chat-shell {
+  position: relative;
+}
+.chat-floor-nav {
+  position: absolute;
+  top: 48%;
+  right: 6px;
+  z-index: 12;
+  display: flex;
+  justify-content: flex-end;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.chat-floor-nav-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-height: min(46vh, 340px);
+  padding: 6px 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+.chat-floor-nav-list::-webkit-scrollbar {
+  display: none;
+}
+.chat-floor-tick {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  width: 28px;
+  height: var(--floor-tick-step, 16px);
+  min-height: 9px;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+}
+.chat-floor-tick::before {
+  content: '';
+  display: block;
+  width: 10px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(231, 228, 242, 0.28);
+  transition: width 0.16s ease, height 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.chat-floor-tick:hover::before {
+  width: 16px;
+  background: rgba(231, 228, 242, 0.64);
+}
+.chat-floor-tick:focus-visible::before {
+  width: 16px;
+  background: rgba(231, 228, 242, 0.78);
+  box-shadow: 0 0 0 2px rgba(157, 134, 253, 0.5);
+}
+.chat-floor-tick.is-active::before {
+  width: 20px;
+  height: 4px;
+  background: var(--app-primary, #9d86fd);
+  box-shadow: 0 0 10px rgba(157, 134, 253, 0.62);
+}
+.chat-floor-tick.is-active:hover::before {
+  width: 22px;
+  background: var(--app-primary, #9d86fd);
+}
+/* 给右侧定位条让出空间，避免用户消息气泡 / 长回复贴到刻度上 */
+.chat-shell.has-floor-nav .chat-thread {
+  padding-right: 36px;
+}
+
+@media (max-width: 640px) {
+  .chat-floor-nav {
+    right: 1px;
+  }
+  .chat-floor-nav-list {
+    max-height: min(40vh, 280px);
+    padding: 5px 1px;
+  }
+  .chat-floor-tick {
+    width: 24px;
+  }
+  .chat-shell.has-floor-nav .chat-thread {
+    padding-right: 27px;
+  }
+}
