@@ -32,6 +32,13 @@ import {
 import { fmtAmount } from './format'
 import { summarizePreset } from '../presets/presetModel'
 
+const usd = (value, digits = 6) => {
+  if (value === null || value === undefined || value === '') return '—'
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '—'
+  return `$${n.toFixed(digits).replace(/\.?0+$/, '')}`
+}
+
 /* ----------------------------- 资源定义（数据驱动） -----------------------------
  * 每个资源描述一个管理域：列表列、表单字段、文案与图标。
  * ResourcePanel / FormModal 依据这份 schema 渲染通用列表与表单，
@@ -58,6 +65,8 @@ const connectionResource = ({
   baseHelp,
   modelPlaceholder,
   modelHelp,
+  pricingFields = [],
+  pricingColumns = [],
   beforeKeyFields = [],
   afterKeyFields = [],
   formHint,
@@ -82,6 +91,7 @@ const connectionResource = ({
       placeholder: modelPlaceholder,
       help: modelHelp,
     }),
+    ...pricingFields,
     ...beforeKeyFields,
     API_KEY_FIELD,
     ...afterKeyFields,
@@ -93,6 +103,7 @@ const connectionResource = ({
     { key: 'status', label: '状态', badge: true, options: CONNECTION_STATUS },
     { key: 'has_api_key', label: '密钥', boolLabels: ['未配置', '已配置'], badge: true },
     { key: 'priority', label: '优先级' },
+    ...pricingColumns,
   ],
   formHint,
 })
@@ -102,13 +113,45 @@ export const RESOURCES = {
     key: 'connections',
     label: '对话模型',
     icon: MessageSquareText,
-    description: '对话服务商、OpenAI 兼容 Base URL、加密 API Key 与默认模型；供聊天和预设绑定使用。',
+    description: '对话服务商、OpenAI 兼容 Base URL、加密 API Key、默认模型与输入 / 输出 token 收费价；供聊天、预设与翻译按量计费使用。',
     providers: PROVIDERS,
     namePlaceholder: '例如：MiniMax 对话',
     basePlaceholder: 'https://api.openai.com/v1',
     baseHelp: 'OpenAI 兼容接口的根地址，不包含 /chat/completions。OpenCode 留空时自动使用 https://opencode.ai/inference/openai/v1',
     modelPlaceholder: 'gpt-4o-mini',
     modelHelp: 'OpenCode 留空时自动使用 minimax-m3（免费模型仅限 OpenCode 官方客户端调用）',
+    pricingFields: [
+      number('input_price', '输入收费价（USD / 1M tokens）', {
+        min: 0,
+        step: 0.000001,
+        placeholder: '例如 0.15',
+        help: '每百万输入 token 向用户收取的 USD；直接填最终收费价，不另乘倍率。启用计费且连接启用时必填。',
+      }),
+      number('output_price', '输出收费价（USD / 1M tokens）', {
+        min: 0,
+        step: 0.000001,
+        placeholder: '例如 0.60',
+        help: '每百万输出 token 向用户收取的 USD；直接填最终收费价，不另乘倍率。启用计费且连接启用时必填。',
+      }),
+      number('cache_read_price', '缓存命中收费价（USD / 1M tokens）', {
+        min: 0,
+        step: 0.000001,
+        placeholder: '可选，留空按输入价',
+        help: '上游返回缓存命中 input tokens 时按此价计算；留空回退输入收费价。',
+      }),
+      number('cache_write_price', '缓存写入收费价（USD / 1M tokens）', {
+        min: 0,
+        step: 0.000001,
+        placeholder: '可选，留空按输入价',
+        help: '上游返回缓存写入 tokens 时按此价计算；留空回退输入收费价。',
+      }),
+      toggle('billing_enabled', '启用按量计费', { default: true }),
+    ],
+    pricingColumns: [
+      { key: 'input_price', label: '输入 /1M', render: (item) => usd(item.input_price) },
+      { key: 'output_price', label: '输出 /1M', render: (item) => usd(item.output_price) },
+      { key: 'billing_enabled', label: '计费', badge: true, boolLabels: ['停用', '启用'] },
+    ],
     beforeKeyFields: [text('organization_id', 'Organization ID', { placeholder: '可选' })],
     afterKeyFields: [
       { name: 'proxy_password', label: '代理密码', type: 'password', placeholder: '可选，留空保持不变' },
@@ -116,35 +159,75 @@ export const RESOURCES = {
       json('headers', '自定义请求头（JSON）', { placeholder: '{ "X-Custom-Header": "value" }' }),
       json('options', '扩展参数（JSON）', { placeholder: '{ "timeout": 60 }' }),
     ],
-    formHint: '对话模型连接供聊天与预设使用；API Key 只在提交时发送，编辑时留空不会覆盖已保存的密钥。',
+    formHint: '对话模型连接供聊天、翻译与预设使用；输入 / 输出收费价直接填写用户最终收费价（USD / 1M tokens），保存后立即同步到结算。API Key 只在提交时发送，编辑时留空不会覆盖已保存的密钥。',
   }),
 
   'image-models': connectionResource({
     key: 'image-models',
     label: '生图模型',
     icon: ImageIcon,
-    description: '图像生成服务商、加密 API Key 与默认模型；供 AI 绘图使用，当前接入 MiniMax 多模态接口。',
+    description: '图像生成服务商、加密 API Key、默认模型与每张图片收费价；供 AI 绘图使用，当前接入 MiniMax 多模态接口。',
     providers: MEDIA_PROVIDERS,
     namePlaceholder: '例如：MiniMax 生图',
     basePlaceholder: 'https://api.minimaxi.com',
     baseHelp: 'MiniMax 多模态接口根地址，不包含 /v1（留空自动使用 https://api.minimaxi.com）',
     modelPlaceholder: 'image-01',
     modelHelp: '默认使用 image-01；可选 image-01-live 等已开通模型（留空自动使用 image-01）',
-    formHint: 'AI 绘图优先使用已启用且优先级最高的生图模型连接；没有启用连接时回退服务端 MINIMAX_API_KEY。',
+    pricingFields: [
+      number('unit_price', '每张图片收费价（USD / 张）', {
+        min: 0,
+        step: 0.000001,
+        placeholder: '例如 0.0035',
+        help: '每成功生成 1 张图片向用户收取的 USD；按成功张数结算，直接填最终收费价。启用计费且连接启用时必填。',
+      }),
+      toggle('billing_enabled', '启用按量计费', { default: true }),
+    ],
+    pricingColumns: [
+      { key: 'unit_price', label: '计费', render: (item) => (item.unit_price === null || item.unit_price === undefined || item.unit_price === '' ? '—' : `${usd(item.unit_price)} / 张`) },
+      { key: 'billing_enabled', label: '状态', badge: true, boolLabels: ['停用', '启用'] },
+    ],
+    formHint: 'AI 绘图优先使用已启用且优先级最高的生图模型连接；没有启用连接时回退服务端 MINIMAX_API_KEY。图片按成功张数 × 每张收费价结算（USD）。',
   }),
 
   'tts-models': connectionResource({
     key: 'tts-models',
     label: 'TTS模型',
     icon: Volume2,
-    description: '语音合成服务商、加密 API Key 与默认模型；供语音合成与聊天朗读使用，当前接入 MiniMax 多模态接口。',
+    description: '语音合成服务商、加密 API Key、默认模型与按秒计费价；供语音合成与聊天朗读使用，当前接入 MiniMax 多模态接口。',
     providers: MEDIA_PROVIDERS,
     namePlaceholder: '例如：MiniMax 语音',
     basePlaceholder: 'https://api.minimaxi.com',
     baseHelp: 'MiniMax 多模态接口根地址，不包含 /v1（留空自动使用 https://api.minimaxi.com）',
     modelPlaceholder: 'speech-2.8-hd',
     modelHelp: '默认使用 speech-2.8-hd；可填 speech-2.8-turbo / speech-2.6-hd 等已开通模型（留空自动使用 speech-2.8-hd）',
-    formHint: '语音合成与聊天朗读优先使用已启用且优先级最高的 TTS模型连接；没有启用连接时回退服务端 MINIMAX_API_KEY。',
+    pricingFields: [
+      number('unit_seconds', '计费时长（秒）', {
+        min: 1,
+        step: 1,
+        default: 10,
+        placeholder: '例如 10',
+        help: '按多少秒为一个计费单位；例如填 10，下方的价格就是「每 10 秒收费多少 USD」。',
+      }),
+      number('unit_price', '该时长收费价（USD）', {
+        min: 0,
+        step: 0.000001,
+        placeholder: '例如 0.01',
+        help: '每个「计费时长」周期向用户收取的 USD。例如计费时长填 10 秒、此处填 0.01，即每 10 秒收 $0.01（约 $0.001/秒）；保存后按音频实际时长（毫秒）结算。',
+      }),
+      toggle('billing_enabled', '启用按量计费', { default: true }),
+    ],
+    pricingColumns: [
+      {
+        key: 'unit_price',
+        label: '计费',
+        render: (item) =>
+          item.unit_price === null || item.unit_price === undefined || item.unit_price === ''
+            ? '—'
+            : `${usd(item.unit_price)} / ${Math.max(1, Number(item.unit_seconds) || 1)} 秒`,
+      },
+      { key: 'billing_enabled', label: '状态', badge: true, boolLabels: ['停用', '启用'] },
+    ],
+    formHint: '语音合成与聊天朗读优先使用已启用且优先级最高的 TTS模型连接；没有启用连接时回退服务端 MINIMAX_API_KEY。按实际生成音频时长折合计费秒数（例如每 10 秒收 $0.01，按实际秒数折算扣点）。',
   }),
 
   presets: {
