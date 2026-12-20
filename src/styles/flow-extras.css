@@ -81,11 +81,60 @@
   font-size: 11px;
 }
 .chat-thinking {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 2px 0;
+  color: var(--app-text-secondary);
+  text-align: left;
+}
+.chat-thinking-orb {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 2px solid rgba(157, 134, 253, 0.22);
+  border-top-color: var(--app-primary);
+  border-right-color: #8fe4c1;
+  border-radius: 50%;
+  box-shadow: 0 0 14px rgba(157, 134, 253, 0.18);
+  animation: chat-thinking-spin 0.9s linear infinite;
+}
+.chat-thinking-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.chat-thinking-copy b {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  color: var(--app-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.chat-thinking-copy .typing {
+  transform: translateY(1px);
+}
+.chat-thinking-copy small {
   color: var(--app-text-tertiary);
-  font-size: 12.5px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+@keyframes chat-thinking-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-thinking-orb {
+    animation-duration: 2.4s;
+  }
 }
 .chat-error button {
   flex-shrink: 0;

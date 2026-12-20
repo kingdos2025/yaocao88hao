@@ -161,6 +161,12 @@ export default function ChatView({ char, onBack }) {
   const [optimistic, setOptimistic] = useState([])
   const [regeneratingId, setRegeneratingId] = useState(null)
   const [stopping, setStopping] = useState(false)
+  // 是否正在等待 AI 回复（从点击发送 / 重新生成开始，到首个正文 token、报错或停止为止）
+  // 不能只看 stream.isStreaming：思考模式下上游可能长时间只返回 reasoning_content、没有 content，
+  // 若只靠 delta 驱动，用户会误以为消息没发出去或页面卡住。
+  const [generating, setGenerating] = useState(false)
+  const [thinkingPhase, setThinkingPhase] = useState('waiting')
+  const [thinkingSeconds, setThinkingSeconds] = useState(0)
   const bodyRef = useRef(null)
   const textareaRef = useRef(null)
   const streamingRef = useRef(false)
@@ -182,6 +188,10 @@ export default function ChatView({ char, onBack }) {
     setOptimistic([])
     setRegeneratingId(null)
     setError(null)
+    setGenerating(false)
+    setThinkingPhase('waiting')
+    setThinkingSeconds(0)
+    setStopping(false)
   }, [sessionId, char.id])
 
   const serverVisible = useMemo(
@@ -198,7 +208,22 @@ export default function ChatView({ char, onBack }) {
     const el = bodyRef.current
     if (!el || !atBottom) return
     el.scrollTop = el.scrollHeight
-  }, [ordered.length, stream.text, atBottom])
+  }, [ordered.length, stream.text, atBottom, generating, thinkingSeconds])
+
+  // 等待模型首次正文时的计时：即使长时间没有正文，也让用户看到“已等待 N 秒”，而不是以为卡死
+  const waitingForFirstToken = generating && !stream.text
+  useEffect(() => {
+    if (!waitingForFirstToken) {
+      setThinkingSeconds(0)
+      return undefined
+    }
+    const startedAt = Date.now()
+    setThinkingSeconds(0)
+    const timer = setInterval(() => {
+      setThinkingSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)))
+    }, 500)
+    return () => clearInterval(timer)
+  }, [waitingForFirstToken])
 
   useEffect(() => {
     aliveRef.current = true
@@ -300,6 +325,9 @@ export default function ChatView({ char, onBack }) {
       if (event.type === 'delta' && typeof event.content === 'string') {
         partialRef.current += event.content
         stream.append(event.content)
+      } else if (event.type === 'thinking' && event.phase === 'reasoning') {
+        // 后端仅在检测到 reasoning_content（模型进入深度思考）时转发阶段状态，不下发推理正文
+        setThinkingPhase('reasoning')
       } else if (event.type === 'error') {
         throw new Error(event.message || '模型返回错误')
       } else if (event.type === 'done' && event.stopped) {
@@ -312,6 +340,7 @@ export default function ChatView({ char, onBack }) {
     streamingRef.current = false
     if (abortRef.current === controller) abortRef.current = null
     setStopping(false)
+    setGenerating(false)
   }
 
   const send = async () => {
@@ -332,6 +361,9 @@ export default function ChatView({ char, onBack }) {
     stoppedRef.current = false
     partialRef.current = ''
     stream.reset()
+    setGenerating(true)
+    setThinkingPhase('waiting')
+    setThinkingSeconds(0)
 
     const controller = new AbortController()
     abortRef.current = controller
@@ -388,6 +420,9 @@ export default function ChatView({ char, onBack }) {
     stoppedRef.current = false
     partialRef.current = ''
     stream.reset()
+    setGenerating(true)
+    setThinkingPhase('waiting')
+    setThinkingSeconds(0)
     const controller = new AbortController()
     abortRef.current = controller
     try {
@@ -518,7 +553,7 @@ export default function ChatView({ char, onBack }) {
   const hasAssistantMessages = (serverMessages || []).some((m) => m.role === 'assistant')
   const lastAssistant = [...(serverMessages || [])].reverse().find((m) => m.role === 'assistant')
   const toolsSeed = lastAssistant?.content || input || char.description || ''
-  const streaming = stream.isStreaming
+  const streaming = generating || stream.isStreaming
   const personaOptions = Array.isArray(chatOptions?.personas) ? chatOptions.personas : []
   const sessionPersonaId = session?.context?.persona_id || null
   const currentPersona = personaOptions.find((item) => item.id === sessionPersonaId)
@@ -684,12 +719,26 @@ export default function ChatView({ char, onBack }) {
                   {stream.text ? (
                     <StreamingMarkdown content={stream.text} final={false} />
                   ) : (
-                    <span className="chat-thinking">
-                      {regeneratingId != null ? '正在重新生成' : '正在思考'}
-                      <span className="typing" aria-hidden="true">
-                        <i />
-                        <i />
-                        <i />
+                    <span className="chat-thinking" role="status" aria-live="polite">
+                      <span className="chat-thinking-orb" aria-hidden="true" />
+                      <span className="chat-thinking-copy">
+                        <b>
+                          {regeneratingId != null ? 'AI 正在重新思考中' : 'AI 正在思考中'}
+                          <span className="typing" aria-hidden="true">
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                        </b>
+                        <small>
+                          {thinkingPhase === 'reasoning'
+                            ? thinkingSeconds >= 3
+                              ? `模型正在深入思考，已用时 ${thinkingSeconds} 秒；可点击右下角停止`
+                              : '模型已进入思考模式，正在推理，请稍候…'
+                            : thinkingSeconds >= 3
+                              ? `已等待 ${thinkingSeconds} 秒，模型响应可能较慢，可点击右下角停止`
+                              : '已收到你的消息，正在等待模型首次响应…'}
+                        </small>
                       </span>
                     </span>
                   )}

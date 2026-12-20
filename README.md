@@ -37,4 +37,8 @@ npm run build    # 产物在 dist/
 | `/profile` 及子路径 | 我的、会员、任务、大使、设置、排行榜 |
 | `/admin/sillytavern-tool` | 管理员工作台 |
 
+## 对话思考状态
+
+发送消息后（`src/components/ChatView.jsx`）会立即在用户气泡下方显示“AI 正在思考中”占位，包含旋转圆环与三点动画；后端 `ChatController::relayUpstream` 通过 SSE `thinking`（`phase=waiting` / `reasoning`）通知等待与深度思考阶段，但不转发推理正文。超过 3 秒会显示已用时并提示可点击右下角停止；首个正文 token 到达后占位自动切换为流式回复。详见 [`docs/USER_FLOW.md`](docs/USER_FLOW.md) 第 4.2 节，截图 [`docs/screenshots/user-flow/11-thinking-indicator.png`](docs/screenshots/user-flow/11-thinking-indicator.png)。
+
 架构说明见 [`docs/FRONTEND_ARCHITECTURE.md`](docs/FRONTEND_ARCHITECTURE.md)，用户链路见 [`docs/USER_FLOW.md`](docs/USER_FLOW.md)，管理工作台见 [`docs/SILLYTAVERN_TOOL.md`](docs/SILLYTAVERN_TOOL.md)。
