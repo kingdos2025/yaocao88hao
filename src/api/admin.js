@@ -1,0 +1,110 @@
+import { get, post, put, del, itemsOf } from './client'
+
+/**
+ * 管理工作台（SillyTavernTool）后端端点映射。
+ * 列表统一 per_page=100（后端上限），搜索/筛选在前端完成。
+ * 所有 /admin/* 请求在后端由 EnsureAdmin 中间件再次校验管理员角色。
+ */
+export const ADMIN_ENDPOINTS = {
+  connections: {
+    list: '/admin/api-connections',
+    crud: '/admin/api-connections',
+    listParams: { model_type: 'chat' },
+    createDefaults: { model_type: 'chat' },
+  },
+  'image-models': {
+    list: '/admin/api-connections',
+    crud: '/admin/api-connections',
+    listParams: { model_type: 'image' },
+    createDefaults: { model_type: 'image' },
+  },
+  'tts-models': {
+    list: '/admin/api-connections',
+    crud: '/admin/api-connections',
+    listParams: { model_type: 'tts' },
+    createDefaults: { model_type: 'tts' },
+  },
+  presets: { list: '/admin/presets', crud: '/admin/presets' },
+  prompts: { list: '/admin/prompts', crud: '/admin/prompts' },
+  plugins: { list: '/admin/plugins', crud: '/admin/plugins' },
+  tasks: { list: '/admin/admin-tasks', crud: '/admin/admin-tasks' },
+  payments: { list: '/admin/payment-channels', crud: '/admin/payment-channels' },
+  tags: { list: '/tags', crud: '/admin/tags' },
+  users: { list: '/admin/users', crud: '/admin/users' },
+  characters: { list: '/characters', crud: '/characters' },
+  worldbooks: { list: '/world-books', crud: '/world-books' },
+  audits: { list: '/admin/audit-logs', crud: null },
+  tenants: { list: '/auth/tenants', crud: null },
+}
+
+function endpointFor(resource, capability) {
+  const entry = ADMIN_ENDPOINTS[resource]
+  if (!entry || !entry[capability]) {
+    const label = { list: '读取', crud: '管理' }[capability] || '操作'
+    throw new Error(`该资源不支持${label}：${resource}`)
+  }
+  return entry
+}
+
+function pagedList(path, params = {}) {
+  return get(path, { query: { per_page: 100, ...params } }).then(itemsOf)
+}
+
+export const adminApi = {
+  list(resource, params = {}) {
+    const endpoint = endpointFor(resource, 'list')
+    return pagedList(endpoint.list, { ...(endpoint.listParams || {}), ...params })
+  },
+
+  create(resource, payload) {
+    const endpoint = endpointFor(resource, 'crud')
+    return post(endpoint.crud, { ...(endpoint.createDefaults || {}), ...payload })
+  },
+
+  update(resource, id, payload) {
+    return put(`${endpointFor(resource, 'crud').crud}/${id}`, payload)
+  },
+
+  remove(resource, id) {
+    return del(`${endpointFor(resource, 'crud').crud}/${id}`)
+  },
+
+  /* ---- 资源专属动作 ---- */
+  testConnection: (id) => post(`/admin/api-connections/${id}/test`),
+  togglePlugin: (id) => post(`/admin/plugins/${id}/toggle`),
+  sendNotification: (payload) => post('/admin/notifications', payload),
+  importCharacter: (payload) => post('/characters/import', payload),
+  /** 上传角色卡文件（PNG / JSON，multipart/form-data） */
+  importCharacterFile: (file) => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    return post('/characters/import', form)
+  },
+  /** 导入世界书 JSON 文本（SillyTavern / character_book 等格式，后端事务写入书与条目） */
+  importWorldBook: (payload) => post('/world-books/import', payload),
+  /** 上传封面 / 头像图片（multipart，scope: characters | worldbooks），返回 { url } */
+  uploadImage: (file, scope = 'characters') => {
+    const form = new FormData()
+    form.append('scope', scope)
+    form.append('file', file, file.name)
+    return post('/admin/uploads/image', form)
+  },
+
+  /* ---- 世界书条目 ---- */
+  worldBookEntries: (bookId) =>
+    get(`/world-books/${bookId}/entries`).then(itemsOf),
+  createWorldBookEntry: (bookId, payload) =>
+    post(`/world-books/${bookId}/entries`, payload),
+  updateWorldBookEntry: (bookId, entryId, payload) =>
+    put(`/world-books/${bookId}/entries/${entryId}`, payload),
+  removeWorldBookEntry: (bookId, entryId) =>
+    del(`/world-books/${bookId}/entries/${entryId}`),
+
+  /* ---- 用户钱包 ---- */
+  walletTransactions: (params = {}) =>
+    get('/admin/wallet-transactions', { query: { per_page: 100, ...params } }).then(itemsOf),
+  adjustWallet: (payload) => post('/wallet/adjust', payload),
+  reverseWalletTransaction: (id) => post(`/admin/wallet-transactions/${id}/reverse`, {}),
+}
+
+export default adminApi

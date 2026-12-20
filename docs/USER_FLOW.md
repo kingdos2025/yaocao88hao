@@ -1,0 +1,144 @@
+# 用户全链路补齐说明（2026-12-20）
+
+本文记录从 **登录 → 选卡 → USDT 充值 → 接任务 → 开始对话 → 对话页设置 → AI 回话 / 生图 / 生语音 → 用户级角色创建** 这一整条链路上新增 / 修复的能力、后台配置方式与当前边界。对应后端提交：`4815df8`、`0b8a8c6`、`0b964d0`（`tutubang_backend` 仓库 `main` 分支）。
+
+## 1. 已实现能力一览
+
+| 环节 | 用户可做的事 | 关键接口 |
+| --- | --- | --- |
+| 登录 / 注册 | 邮箱密码登录、注册；不再在登录面板展示演示账号密码；已有 token 但 `/auth/me` 网络失败时提供“重试连接 / 重新登录”门禁，不再白屏 | `POST /auth/login`、`POST /auth/register`、`GET /auth/me` |
+| 选卡 | 游客可看公开已发布角色；登录后自己的草稿与已发布角色均可进入对话 | `GET /public/characters`、`GET /characters` |
+| 充值（先接 USDT） | 选套餐 → 创建订单 → 复制 TRC-20 收款地址与应付金额 → 转账后提交 TxID → 后端向链上核验 → 自动开通会员并发放赠送钻石；支持“我的订单 / 继续支付 / 取消订单” | `GET /payment-options`、`POST /orders`、`POST /orders/{id}/submit-tx`、`POST /orders/{id}/cancel`、`GET /orders`、`GET /orders/{id}` |
+| 任务 | 真实任务列表 / 每日聊天进度 / 北京时间重置倒计时 / 签到 / 领取奖励 / “去完成”行动入口；已完成任务可折叠展开；错误可重试 | `GET /tasks`、`POST /tasks/sign-in`、`POST /tasks/{id}/claim`、`GET /tasks/{id}/progress` |
+| 开始对话 | 给自己可见的角色自动建会话并落库显示角色 `first_mes` 开场白（替换 `{{char}}` / `{{user}}` 等变量）；可保留同一角色的多个会话并在聊天记录栏切换 | `POST /chats`、`GET /chats`、`GET /chats/{id}/messages` |
+| 对话设置 | “模型与设置”底部抽屉：文字模型（来自后台启用的对话连接）、提示词预设、Temperature 0–2（步进 0.05）、**我的人设库（最多 20 个账号级人设，可新建 / 编辑 / 删除 / 设为默认；每段对话独立切换当前使用的人设）**、长期记忆（多选额外世界书，写入会话 `world_book_ids`） | `GET /chat/options`、`PATCH/PUT /chats/{id}`、`PUT /preferences` |
+| AI 回话 | SSE 流式发送；真实“停止生成”（调用后端 stop，写入共享取消标记，服务端中断上游并保存部分回复）；重新生成最后一轮（保留用户消息，删除其后的助手消息并重生成）；撤回最后一轮（删除最后一轮用户消息与助手回复，输入回填输入框）；新建 / 删除对话 | `POST /chats/{id}/messages`、`POST /chats/{id}/stop`、`POST /chats/{id}/regenerate`、`DELETE /chats/{id}/messages/last`、`DELETE /chats/{id}` |
+| AI 生图 / 生语音 | 对话页“AI 创作”底部抽屉：生成配图（模型 / 比例 / 提示词优化）与生成语音（音色 / TTS 模型 / 语速 / 格式），使用后台图片/TTS 连接与 `/media/options` 下发的选项，生成结果即时展示；AI 回复气泡的“朗读”使用 `resolveApiAsset` 拼接后端媒体 URL，修复跨源 404 | `GET /media/options`、`POST /images/generate`、`POST /voices/generate`、`GET /media/voices/{file}` |
+| 用户级角色创建 | 所有已登录用户都可以在工作室创建 / 编辑 / 删除自己的角色卡；编辑页支持回填、标签同步、本地封面图片上传（≤8MB，JPG/PNG/WebP/GIF）、草稿 / 仅链接可见 / 私密 / 公开可见性；发布前校验名称、至少 32 字创作者备注、描述或开场白；发布保留所选可见性，不再强制 public；草稿仅自己可见，同租户他人不能读写 / 编辑 / 发布别人的私密角色 | `POST /uploads/image`、`POST /characters`、`PUT /characters/{id}`、`POST /characters/{id}/publish`、`POST /characters/{id}/unpublish`、`DELETE /characters/{id}` |
+
+## 2. USDT (TRC-20) 充值：后台配置与规则
+
+### 2.1 上线前必须配置
+
+当前生产环境**没有任何启用的 USDT 收款渠道**（`GET /payment-options` 返回 `usdt_available=false`），用户在会员中心会看到“USDT 充值渠道尚未开通”的提示，无法下单。管理员登录后台 → **支付渠道** → 新增，填写：
+
+| 字段 | 说明 |
+| --- | --- |
+| 名称 / code | 例如“USDT TRC-20 官方收款”，code 唯一 |
+| driver | 选择 **USDT (TRC-20)**（后端对用户侧统一呈现为 `usdt_trc20`） |
+| 启用 | 打开 |
+| 配置（JSON，只写不读） | 至少填 `wallet_address`，示例见下 |
+
+```json
+{
+  "wallet_address": "你的 TRON 收款地址（T 开头，34 位）",
+  "network": "TRC20",
+  "rate": 1,
+  "confirmations": 19,
+  "contract": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+}
+```
+
+- `wallet_address`：必填，TRON 主网 Base58Check 地址，保存时会做格式与校验和验证。
+- `rate`：1 USDT 折合多少 USD，默认 `1`。套餐美元价 ÷ rate 后向上取整到 0.01 USDT 作为应付金额（`pay_amount`）与 6 位整数单位（`pay_units`）。
+- `confirmations`：到账所需的最小区块确认数，1–100，默认 19；可结合金额与风控调整。
+- `contract`：默认主网 TRC-20 USDT 合约 `TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t`；**不要**改成其它网络代币。
+- 可选 `api_base` / `api_key`：TronGrid 地址与 API Key（也可用后端环境变量 `TRONGRID_API_KEY` 配置）。
+- 编辑已有 USDT 渠道时 JSON 留空表示保持原配置不变，驱动仍保持 USDT (TRC-20)；不要在未改配置时把驱动切回“手动”。
+
+> 生产库 `payment_channels.driver` 是历史 ENUM（只含 stripe/alipay/wechat/paypal/manual），因此 USDT 渠道在库中以 `driver=manual` + `config.gateway=usdt_trc20` 持久化，模型访问器对后台与用户侧统一还原为 `usdt_trc20`，**无需执行数据库迁移**。后台列表、编辑回显与用户侧下单/核验看到的都是 USDT (TRC-20)。
+
+### 2.2 支付流程
+
+1. 用户选择套餐 → `POST /orders`，后端校验启用的 USDT 渠道并创建 `pending` 订单（30 分钟有效），返回 `order.meta`：`pay_asset=USDT`、`pay_network`、`pay_address`、`pay_contract`、`pay_rate`、`pay_amount`、`pay_units`、`confirmations_required`。
+2. 用户通过 TRC-20 网络向收款地址转入**精确金额**（金额不足会拒绝，不找零；多付按应付结算）。
+3. 用户在支付弹窗粘贴 64 位十六进制 TxID（允许 `0x` 前缀 / 大小写混排，后端规范化）。前端先做格式校验，后端向链上数据源查证。
+4. 链上校验：**TronGrid** `GET /v1/transactions/{txid}/events?event_name=Transfer` 为主源；遇到 429/5xx/网络失败时自动降级到 **Tronscan** `GET /api/transaction-info?hash={txid}`。已确认交易的转账明细缓存 60s、最新区块高度缓存 3s，减少公共节点限速压力。校验 USDT 合约、收款地址、转入金额合计 ≥ `pay_units`、交易执行成功、区块确认数 ≥ 渠道要求。
+5. 确认数不足：返回 200 `{paid:false,state:'pending',confirmations,required_confirmations}`，订单保持 `pending`；前端显示“等待区块确认（x/y）”，每 8 秒自动复查，用户也可手动“重新检查”。
+6. 确认数达标：`OrderService::fulfill` 在事务 + 行锁内将订单改为 `paid`、写 `payments` 成功记录（同 TxID 全局防重放，跨订单复用会被拒绝）、按套餐创建 `user_memberships`、延长 `users.vip_until`、用钱包流水入账赠送钻石，并返回到账结果。
+7. 幂等：同一订单重复提交同一 TxID 返回“订单已支付”，不会重复发奖；已取消 / 已过期订单不可再支付；订单取消只能操作自己的待支付订单。
+8. **旧 `POST /payments/callback` 已移除（404）**，前端模拟支付代码已删除；所有支付结果必须由服务端链上查证后入账，不信任客户端“已支付”声明。
+
+> 说明：USDT 链上核验只读取公开交易哈希，不托管用户资金、不索要私钥或助记词。任何持有订单号的人曾能通过旧回调 0 元开通会员的漏洞已关闭。
+
+## 3. 任务体系
+
+- 周期键按 **Asia/Shanghai** 计算：每日 `Y-m-d`、每周 `o-W`、一次性 `once`；前端重置倒计时按北京时间 0 点实时计算。
+- 任务列表 `/tasks` 增加 `current_progress`（当前周期进度），前端优先读取它，避免旧周期进度误判。
+- 已接线的真实动作：
+  - `sign_in`：任务中心点击“签到” → `POST /tasks/sign-in`，推进至可领取；
+  - `chat_count`：发送消息时进度 +1；
+  - `like_card`：收藏角色接口推进（原有）；
+  - `publish_card`：普通用户发布角色成功时推进；**注意：当前生产任务表未配置 `publish_card` 类型任务**，发布功能正常但不会显示该任务进度，需要管理员在后台“任务管理”新增对应类型任务后才会生效；
+  - `invite`：带邀请码注册成功时推进邀请人进度；
+  - `telegram`：用户偏好 `push_notifications` 从关闭变为开启时推进；
+- 领取奖励：`POST /tasks/{id}/claim` 在事务内对 `user_tasks` 行加锁并二次校验状态，双并发只有一个成功（返回 409 “奖励已领取”）；钱包入账使用行锁，避免并发丢更新。
+- 普通用户可在任务行点击“去聊天 / 去收藏角色 / 去创建角色 / 去邀请好友 / 去开启通知”等跳转到对应页面。
+
+## 4. 对话与模型配置
+
+- 对话连接来自后台 **模型管理 → 模型连接**：`model_type=chat` 且启用的连接（平台全局 + 当前租户）才会下发到 `/chat/options`；正常用户不会看到已禁用的连接。
+- 提示词预设只下发“公开 / 默认 / 自己创建”的预设（管理员不受此限制）。当前生产两个真实预设均为私密且非默认，所以普通用户的预设下拉只有“自动（角色卡默认预设 / 全局默认预设）”；管理员可将某个预设设为公开或默认后再供用户选择，**不要改动真实用户数据以绕过权限**。
+- 世界书同理：当前生产还没有公开世界书，所以“长期记忆”显示空态；创建并公开世界书（或用户自己创建）后即可多选绑定到会话。
+- “我的人设”是账号级多人设库：`users.preferences.personas = [{id,name,description}]`（最多 20 个）+ `active_persona_id`（新会话默认人设）；当前对话使用哪个人设写入 `chat_sessions.context.persona_id`，因此不同对话 / 不同角色可以各自使用不同人设，互不影响。详见第 4.1 节。
+- 请求参数：Temperature 允许 0–2；模型名必须属于后端启用连接的默认模型白名单。预设 `parameters` 中的 `top_p` / `frequency_penalty` / `presence_penalty` / `max_tokens` 会合并进上游负载。
+- 会话 `context` 持久化当前 `model` / `temperature` 并随 `ChatSessionResource` 返回；预设按“会话指定 → 角色卡默认 → 全局默认”解析。
+- `ChatSession::connection()` 外键已修正为 `api_connection_id`，修复绑定连接后发消息 500 的问题。
+- 历史消息改为取最近 N 条（`orderByDesc('id')->limit->reverse`）并按时间正序返回，不再返回最旧一页。
+- 世界书关键词触发语义已修复：`constant` 恒触发；主关键词命中后，若 `selective=true` 且配置了次关键词，则要求次关键词也命中；支持 `case_sensitive` 与整词匹配。
+- 世界书 / 预设归属校验：会话创建、更新设置、发送均只允许使用当前用户有权访问的预设 / 连接 / 世界书，避免读取他人私密设定。
+
+### 4.1 多人设（我的人设）
+
+**产品语义**
+
+- 每个人设包含 `name`（最多 64 字，替换 `{{user}}` / `{{personaName}}` / `{{char}}` 等模板中的用户称呼）与 `description`（最多 4000 字，角色卡预设启用 `personaDescription` 槽位时注入；留空则只作为称呼、不注入描述）。
+- 账号可保存最多 **20 个**人设，仅当前账号可见；在对话设置 →「我的人设」里：
+  - **新人设**：填写名称 / 描述，点「确定」加入草稿列表；
+  - **编辑 / 删除**：卡片右侧的铅笔 / 垃圾桶按钮；点击底部「保存设置」前都只改本地草稿，不会影响已保存数据；
+  - **切换当前对话**：点击人设卡片，卡片高亮并出现「当前对话」标签；只改变当前会话，不影响其他会话；
+  - **设为默认**：卡片右侧星标按钮；带「默认」标签的人设用于未指定人设的新会话 / 新角色首次对话。新建对话（聊天页「新建对话」按钮）则优先复制当前会话正在使用的人设。
+- 删除正在被其他会话引用的人设后，那些会话读取时会优雅回退到账号默认人设（不会 500）；用户下次在对应会话保存设置时会写回有效 ID。
+- `{{user}}` / `{{userName}}` / `{{personaName}}` 在开场白与新消息提示词中均使用当前会话选中的人设名；若未配置任何人设或序列为空，回退账号昵称 / `display_name`，不注入 `personaDescription`（沿用旧行为回退账号 bio 槽位逻辑仅在没有选择任何有效人设时保留）。
+
+**存储与接口**
+
+- `users.preferences.personas`: `[{ "id": "p_xxx", "name": "流萤", "description": "星海旅人…" }]`，`id` 为 `[A-Za-z0-9_-]{1,64}`；保存时最多 20 个、名称必填、ID 不可重复（否则 422）。
+- `users.preferences.active_persona_id`: 新会话默认人设；`persona_name` / `persona_description` 仍作为当前默认人设的兼容镜像同步更新。
+- `chat_sessions.context.persona_id`: 当前会话选择的人设 ID；`PATCH/PUT /chats/{id}` 与 `POST /chats` 可传 `persona_id`，传 `null` 表示恢复账号默认；只能传自己人设库中存在的 ID（他人的 / 已删除的 / 不存在的 ID 返回 422）。`DELETE /chats/{id}` 等既有接口不变。
+- `GET /chat/options` 同时返回 `personas`（全部人设）、`active_persona_id` 与 `persona`（默认人设，兼容旧字段）；`GET /preferences` 返回同样的人设库与镜像字段。
+- **旧单人人设兼容**：升级前仅有 `persona_name` / `persona_description` 的账号（或仍用旧接口只 PUT 这两个字段）会被 `PersonaService` 自动视为一个人设（ID `legacy-default`）；下一次保存会迁移为 `personas` 数组。旧接口清空当前人设会移除对应人设。
+- 新会话创建 / PATCH / 开场白生成均由 `PersonaService::forContext()` 解析：`context.persona_id` 有效则优先，否则使用 `active_persona_id`，再否则第一个有效人设。
+
+**验证（2026-12-20）**
+
+- 生产 API 多人设专项测试 **19 / 19 通过**：空人设库、旧单人字段自动兼容、两条人设保存与默认人设、按默认建会话、按 `persona_id` 建会话、会话间互不影响、PATCH 切换 / 清空、非法人设 422、跨用户无法选用他者人设、重复 ID / 空名 / 超过 20 个 422、编辑与删除后一致性、清空后既有会话可读；测试用户 / 角色 / 会话均已清理。
+- 浏览器 UI 多人设专项测试 **14 / 14 通过**、控制台 0 未捕获错误：空态、新建两个不同人设、默认 / 当前对话标签区分、空名校验、保存后账号库与当前会话落库、新建对话复制当前人设并用于开场白变量、重新打开正确回显、编辑并切换当前会话、其他会话保持原选择、删除后自动回退、保存后只剩有效人设。
+## 5. 角色创建与权限边界
+
+- 所有登录用户都可以创建角色卡；普通用户创建强制进入 `draft`、`source=created`，且不能通过 `PUT /characters/{id}` 的 `status` / `source` 字段绕过发布校验。
+- 读取：管理员不受限；普通用户只能看到自己创建的全部角色（含草稿/私密/归档）以及已发布且 `visibility ∈ (public, unlisted)` 的别人的角色。
+- 写入：更新 / 删除 / 发布 / 下架只能由管理员或角色所有者本人操作（同租户其他用户访问会得到 404/403）。
+- 发布校验：名称必填、`creator_notes` 至少 32 字、描述或开场白至少一项非空；发布保留当前 `visibility`（private / unlisted / public），不再强制公开。
+- 标签：编辑时空 `tag_ids` 数组也会清空原标签（修复 `filled([])` 不触发的问题）。
+- 发布后可调用 `POST /characters/{id}/unpublish` 下架为草稿。
+- 封面：`POST /uploads/image`（登录用户）支持 `scope=characters`，图片保存为 UUID 文件名并可公开只读；世界书等其它 scope 仍仅管理员可上传。
+
+## 6. 已验证内容（2026-12-20 凌晨，针对生产 API + 本地 Vite 页面）
+
+- **后端用户链路 API 测试 26 项，24 项通过，另 2 项为测试脚本假设问题（非功能缺陷）**：注册 → 普通用户封面上传 → 创建草稿 / 防绕过发布 → 发布校验 → 公开展示 → 开场白落库与变量替换 → 设置保存 → 真实 SSE 回话 → 重新生成 → 撤回 → 我的人设 / 通知偏好 → 签到与并发领取（仅一次入账）→ 旧回调 404；测试临时用户 / 角色 / 会话均已清理。两条失败断言分别是：① 断言“发布后 publish_card 进度的状态为 claim”，但当前生产任务表没有 `publish_card` 任务记录，进度为 null 是预期（见第 3 节）；② 重新生成测试断言新旧回复文本必须不同，而模型两次都恰好回复“连接正常”，改为核对消息 ID 递增 / 数量仍为 1 条新助手回复即可确认功能正常。
+- **后端 USDT 集成测试 23 项全部通过**：临时测试渠道（rate=0.01 验证金额不足拒绝、rate=1 验证到账）、真实主网已确认交易校验（0x 前缀 + 大小写规范化）、订单 pending/paid、会员 7 天有效期、赠送 105000 钻入账与钱包流水、幂等重放、跨订单防重放、取消订单、已取消不可再支付、编辑渠道保留 USDT 驱动。测试渠道与测试用户已删除，测试后 `payment-options` 恢复 `usdt_available=false`。
+- **前端浏览器端到端 UI 测试 29 项全部通过、控制台 0 未捕获错误**：任务中心真实进度 / 签到 / 领取、工作室编辑回填 / 本地封面上传入口 / 保存并发布保持 private、对话自动建会话与开场白、对话设置（模型下拉 / 温度 1.15 保存 / 我的人设写入偏好 / 长期记忆 tab）、AI 创作工具双 tab 与真实 TTS 请求的错误展示、发送消息 SSE / 重新生成 / 撤回 / 新建对话、会员中心 USDT 支付方式、支付弹窗（金额 / 地址 / 倒计时 / 非法 TxID 本地校验 / 取消订单）、我的订单列表。
+- **多人设追加测试**：后端 API 19 / 19 通过，浏览器 UI 14 / 14 通过（2026-12-20，详见第 4.1 节）。
+  - 测试时 MiniMax 生图 / TTS 上游均返回 `2056 已达到 Token Plan 用量上限`：对话页 AI 创作抽屉正确展示可读错误且无静默失败；补充直测 `POST /images/generate` 与 `POST /voices/generate` 同样返回该上游 502 错误。生图 / 语音的模型与音色选项、请求链路、错误展示均已验证；此前既有额度正常时已实测生成真实图片与 MP3。额度恢复后即可用，本次没有为了绕过额度限制而修改上游或后端。
+- `npm run build` 通过；后端全部改动 PHP 文件经 `php-parser` 语法检查通过。
+
+## 7. 已知边界 / 后续建议
+
+1. **USDT 收款地址由管理员配置**：当前生产没有启用渠道，必须填写真实可用的 TRON 收款地址并启用后，用户端才会出现 USDT 支付；不要填写测试地址。建议配置 TronGrid API Key 降低公共节点 429 概率（即便 429 也会自动降级到 Tronscan）。
+2. **AI 生图 / TTS 尚未扣费或限流**：`GenerationController` 当前直接调用上游并入库，不扣钻石 / 金币，也没有每日限额；`generate` 的同步超时已放宽（图片 240s / 语音 90s），但若上游额度不足（例如本次生图与 TTS 遇到的 2056 用量上限）会返回明确错误。**当前生产上游 MiniMax Token Plan 用量已满，需升级 / 补充额度后生图与语音才能成功生成。**
+3. **任务表缺少发布类任务**：`publish_card` 动作已接线，但生产任务表当前没有该类型的任务记录；需要在后台新增才会出现进度。若新增 `invite` / `telegram` 等任务，也需确认目标值配置合理。
+4. **预设 / 世界书运营配置**：生产预设均私密非默认、世界书为 0，普通用户预设 / 长期记忆下拉为空是权限和数据的正确表现，不是界面没接；建议管理员发布一份公开预设或设置默认预设、创建公开世界书后体验完整设置项。
+5. **未纳入本次变更的已知次要项**：Explore 的搜索结果分页元信息、收藏列表页面、会员升级的等值统计字段（`total_spent` 等尚未由 UserResource 返回真实聚合）、图片/语音的历史记录页 “History” 仍是计数提示、提现 / 兑换码仍是未开放提示。这些不影响本次主链路闭环，但建议后续迭代。
+6. **旧模拟支付 / 无签名回调永久关闭**：部署后任何调用 `/api/v1/payments/callback` 都会得到 404；前端已无该调用。
+7. **测试数据清理**：临时用户通过后台软删除；其测试订单 / 会员流水保留在数据库（仅关联已软删的用户，真实用户不可见）。生产支付渠道测试后已删除，当前 `payment_channels` 为空。
