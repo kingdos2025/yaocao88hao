@@ -152,6 +152,11 @@ export const preferencesApi = {
   update: (patch) => put('/preferences', patch),
 }
 
+/* --------------------------- 解锁成就（图片 / 语音时间线） --------------------------- */
+export const achievementsApi = {
+  list: (params = {}) => get('/achievements', { query: params }),
+}
+
 export default {
   authApi,
   publicApi,
@@ -164,6 +169,7 @@ export default {
   communityApi,
   worldBookApi,
   mediaApi,
+  achievementsApi,
   ambassadorApi,
   preferencesApi,
 }

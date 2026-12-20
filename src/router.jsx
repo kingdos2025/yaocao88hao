@@ -43,6 +43,7 @@ export const ROUTE_META = {
   leaderboard: { navKey: 'rank', title: '排行榜 · 药草88号' },
   membership: { navKey: 'vip', title: '会员中心 · 药草88号' },
   tasks: { navKey: 'tasks', title: '任务中心 · 药草88号' },
+  achievements: { navKey: 'achievements', title: '解锁成就 · 药草88号' },
   ambassador: { navKey: 'ambassador', title: '大使中心 · 药草88号' },
   settings: { navKey: 'settings', title: '设置 · 药草88号' },
   sttAdmin: { navKey: 'stt', title: 'SillyTavernTool · 工作台', admin: true },
@@ -70,6 +71,7 @@ export function matchRoute(pathname) {
   if (path === '/profile/leaderboard') return { page: 'leaderboard' }
   if (path === '/profile/membership') return { page: 'membership' }
   if (path === '/profile/tasks') return { page: 'tasks' }
+  if (path === '/achievements') return { page: 'achievements' }
   if (path === '/profile/ambassador') return { page: 'ambassador' }
   if (path === '/profile/settings') return { page: 'settings' }
   const adminMatch = path.match(ADMIN_ROUTE_RE)

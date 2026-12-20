@@ -257,6 +257,47 @@ export function mapMessage(raw) {
   }
 }
 
+/** AchievementController item → 解锁成就时间线卡片 */
+export function mapAchievement(raw) {
+  const result = raw.result || {}
+  const params = raw.params || {}
+  const files = Array.isArray(result.files) ? result.files : []
+  const urls = Array.isArray(result.urls) ? result.urls : []
+  const imageUrls = (urls.length ? urls : files.map((file) => `/api/v1/media/images/${file}`))
+    .map((url) => resolveApiAsset(url))
+    .filter(Boolean)
+  const voiceUrl =
+    raw.type === 'voice'
+      ? resolveApiAsset(
+          result.url || (result.file ? `/api/v1/media/voices/${result.file}` : ''),
+        )
+      : ''
+  return {
+    key: raw.key || `${raw.origin || 'creation'}-${raw.id}`,
+    id: raw.id,
+    origin: raw.origin || 'message',
+    type: raw.type,
+    createdAt: isoTime(raw.created_at) || 0,
+    createdAtIso: raw.created_at || '',
+    messageId: raw.message_id ?? null,
+    sessionId: raw.session_id ?? null,
+    characterId: raw.character_id ?? null,
+    characterName: raw.character_name || '',
+    characterAvatar: resolveApiAsset(raw.character_avatar || '') || '',
+    sessionTitle: raw.session_title || '',
+    sourceText: raw.source_text || '',
+    model: raw.model || '',
+    params,
+    result,
+    imageUrl: raw.type === 'image' ? imageUrls[0] || '' : '',
+    imageUrls: raw.type === 'image' ? imageUrls : [],
+    aspectRatio: result.aspect_ratio || params.aspect_ratio || '1:1',
+    voiceUrl: raw.type === 'voice' ? voiceUrl || '' : '',
+    voiceName: result.voice_name || params.voice_name || '',
+    durationMs: Number(result.duration_ms) || 0,
+  }
+}
+
 /** OrderResource → 订单行（USDT 充值订单） */
 export function mapOrder(raw) {
   if (!raw) return null

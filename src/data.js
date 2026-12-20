@@ -58,6 +58,7 @@ export const sidebarGroups = [
       { key: 'home', label: '首页', icon: 'home', href: '/' },
       { key: 'recent', label: '最近对话', icon: 'chat', href: '/chat' },
       { key: 'roles', label: '我的角色', icon: 'pen', href: '/studio/list' },
+      { key: 'achievements', label: '解锁成就', icon: 'achievements', href: '/achievements' },
     ],
   },
   {
@@ -90,5 +91,6 @@ export const emptyStates = {
 export const bottomTabs = [
   { key: 'home', label: '首页', icon: 'home', href: '/' },
   { key: 'recent', label: '聊天', icon: 'chat', href: '/chat' },
+  { key: 'achievements', label: '成就', icon: 'achievements', href: '/achievements' },
   { key: 'me', label: '我的', icon: 'user', href: '/profile' },
 ]

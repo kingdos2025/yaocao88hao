@@ -27,6 +27,7 @@ import {
   AmbassadorPage,
   SettingsPage,
   LeaderboardPage,
+  AchievementsPage,
 } from '../pages/account'
 import { StudioPage } from '../pages/creator'
 import StudioEditorPage from '../pages/StudioEditorPage'
@@ -42,6 +43,7 @@ const PAGE_COMPONENTS = {
   ambassador: AmbassadorPage,
   settings: SettingsPage,
   leaderboard: LeaderboardPage,
+  achievements: AchievementsPage,
 }
 
 /**

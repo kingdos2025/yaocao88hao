@@ -4,6 +4,7 @@ import App from './App.jsx'
 import './index.css'
 import './styles/flow-extras.css'
 import './styles/message-actions.css'
+import './styles/achievements.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
