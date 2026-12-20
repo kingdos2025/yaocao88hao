@@ -12,7 +12,7 @@
 | 任务 | 真实任务列表 / 每日聊天进度 / 北京时间重置倒计时 / 签到 / 领取奖励 / “去完成”行动入口；已完成任务可折叠展开；错误可重试 | `GET /tasks`、`POST /tasks/sign-in`、`POST /tasks/{id}/claim`、`GET /tasks/{id}/progress` |
 | 开始对话 | 给自己可见的角色自动建会话并落库显示角色 `first_mes` 开场白（替换 `{{char}}` / `{{user}}` 等变量）；可保留同一角色的多个会话并在聊天记录栏切换 | `POST /chats`、`GET /chats`、`GET /chats/{id}/messages` |
 | 对话设置 | “模型与设置”底部抽屉：**模型设置** tab（文字模型 + 图片模型 + 语音模型，图片 / 语音模型下各有“在对话后自动生成图片 / 语音”勾选）、提示词预设、Temperature 0–2（步进 0.05）、**我的人设库（最多 20 个账号级人设，可新建 / 编辑 / 删除 / 设为默认；每段对话独立切换当前使用的人设）**、长期记忆（多选额外世界书，写入会话 `world_book_ids`） | `GET /chat/options`、`GET /media/options`、`PATCH/PUT /chats/{id}`、`PUT /preferences` |
-| AI 回话 | SSE 流式发送；**发送后立即在用户消息下方显示“AI 正在思考中”占位（旋转圆环 + 三点动画 + 等待/深入思考阶段文案 + 超过 3 秒显示已用时与停止提示），正文首 token 到达后自动切换为流式正文**；真实“停止生成”（调用后端 stop，写入共享取消标记，服务端中断上游并保存部分回复）；重新生成最后一轮（保留用户消息，删除其后的助手消息并重生成）；撤回最后一轮（删除最后一轮用户消息与助手回复，输入回填输入框）；新建 / 删除对话 | `POST /chats/{id}/messages`、`POST /chats/{id}/stop`、`POST /chats/{id}/regenerate`、`DELETE /chats/{id}/messages/last`、`DELETE /chats/{id}` |
+| AI 回话 | SSE 流式发送；**发送后立即在用户消息下方显示“AI 正在思考中”占位（旋转圆环 + 三点动画 + 等待/深入思考阶段文案 + 超过 3 秒显示已用时与停止提示），正文首 token 到达后自动切换为流式正文**；真实“停止生成”（调用后端 stop，写入共享取消标记，服务端中断上游并保存部分回复）；重新生成最后一轮（保留用户消息，删除其后的助手消息并重生成）；撤回最后一轮（删除最后一轮用户消息与助手回复，输入回填输入框）；新建 / 删除对话；**AI 回复楼层壁纸（初始角色封面，生成配图楼层切换为该图，未生成配图楼层继承上一层）+ 自动生成语音后自动播放朗读** | `POST /chats/{id}/messages`、`POST /chats/{id}/stop`、`POST /chats/{id}/regenerate`、`DELETE /chats/{id}/messages/last`、`DELETE /chats/{id}`、`POST /chats/{id}/messages/{message}/image`、`POST /chats/{id}/messages/{message}/voice` |
 | AI 生图 / 生语音 | 对话页“AI 创作”底部抽屉：生成配图（模型 / 比例 / 提示词优化）与生成语音（音色 / TTS 模型 / 语速 / 格式），使用后台图片/TTS 连接与 `/media/options` 下发的选项，生成结果即时展示；AI 回复气泡的“朗读”使用 `resolveApiAsset` 拼接后端媒体 URL，修复跨源 404 | `GET /media/options`、`POST /images/generate`、`POST /voices/generate`、`GET /media/voices/{file}` |
 | 用户级角色创建 | 所有已登录用户都可以在工作室创建 / 编辑 / 删除自己的角色卡；编辑页支持回填、标签同步、本地封面图片上传（≤8MB，JPG/PNG/WebP/GIF）、草稿 / 仅链接可见 / 私密 / 公开可见性；发布前校验名称、至少 32 字创作者备注、描述或开场白；发布保留所选可见性，不再强制 public；草稿仅自己可见，同租户他人不能读写 / 编辑 / 发布别人的私密角色 | `POST /uploads/image`、`POST /characters`、`PUT /characters/{id}`、`POST /characters/{id}/publish`、`POST /characters/{id}/unpublish`、`DELETE /characters/{id}` |
 
@@ -176,6 +176,36 @@
   - 说明：由于生产 MiniMax Token Plan 当前仍处于 2056 用量上限，自动 / 手动媒体生成在测试中用 fetch 拦截消息级创作接口返回与真实 `MessageCreationResource` 同构的成功响应，以验证触发条件、请求参数、pending 状态、缓存挂载与 UI 展示；真实后端 `context` 保存 / 读取 / 复制与真实聊天回复均走生产接口。上游额度恢复后无需改代码即可真实生图 / 合成语音。
 - 截图：`docs/screenshots/user-flow/12-model-settings.png`（模型设置下半部：图片模型 / 语音模型与两个自动生成勾选）、`13-auto-media.png`（自动生成期间消息下方加载面板与语音结果，模型显示 `speech-2.8-turbo`）。
 
+### 4.4 对话楼层壁纸与自动朗读（2026-12-20 晚）
+
+**楼层壁纸（`src/components/ChatView.jsx`、`src/styles/flow-extras.css`）**
+
+- 每条 AI 回复气泡即一个“对话楼层”。`ChatView` 用 `floorWallpapers` 按消息时间顺序计算每条助手楼层的壁纸：
+  1. 初始壁纸 = 角色卡封面 `char.image`（来自角色 `cover_url`，缺省回退头像或占位 SVG）；欢迎语 / 首个回复楼层直接使用封面；
+  2. 某个楼层如果有已完成（`status=completed`）的图片创作，取该消息最新一张（`result.urls[0]` / `files[0]` / `url`）作为该楼层壁纸，并成为后续楼层的继承源；
+  3. 某个楼层没有自己的配图（关闭自动生图、配图生成中或失败）则继续沿用上一层已生效的壁纸（初始时即封面）。
+- 只遍历已落库助手消息；发送中的流式 / 思考中占位气泡使用链尾（上一层）壁纸。当自动配图完成后通过 `useMessageCreation` 更新消息缓存，当前楼层壁纸会立即从“继承的上一层”切换为新生成的配图；更早楼层壁纸保持不变，后续无图楼层自动继承新壁纸。
+- 气泡通过 `data-wallpaper-source="cover|generated|inherited"` 标记来源；CSS 使用 `--floor-wallpaper` 变量在 `.bubble.is-ai.has-floor-wallpaper::before` 上以 `background-size: cover` 展示壁纸（不透明度 0.46），`::after` 叠加由浅到深的暗色渐变 + 轻微紫色径向光保证文字、按钮和生成面板可读；圆角气泡 `overflow: hidden` 裁切。
+- 壁纸来自持久化的 `message.creations`，刷新页面 / 切换会话后从后端消息列表恢复；手动生成 / 重新生成配图同样会更新该楼层壁纸。只作用于 AI 回复气泡（用户消息气泡保持原样）。
+
+**自动朗读（`src/components/MessageActions.jsx`）**
+
+- 自动生成语音（`autoGenerate.voice`）触发时先置 `autoPlayRef.current = true`，语音接口返回并写入消息缓存后递增 `playTick`；既有 `useEffect([playTick])` 立即调用 `audioRef.current.play()`，无需用户点击播放按钮。
+- 自动播放使用当前消息语音面板的 `<audio>`（`src` 为消息级语音创作结果的 `result.url` / 文件路径），音色沿用当前选择，音量 / 控件保持默认；生成完成前仍显示“正在合成语音…”加载面板。
+- 若浏览器自动播放策略阻止（`play()` promise reject 或同步抛错），toast 提示“语音已生成，浏览器阻止了自动朗读，请点击播放 / 请点击播放开始朗读”，用户仍可点击音频控件播放；自动播放失败不影响语音结果展示。
+- 用户手动暂停后不会再次自动播放；新回复生成语音完成时自动播放，既有 `handleAudioPlay` 会在新语音开始时暂停其他正在播放的语音，避免重叠。
+- 关闭「在对话后自动生成语音」后新回复不会自动合成也不会自动朗读；已有语音仍可手动播放。
+
+**验证（2026-12-20，生产后端 + 本地 Vite）**
+
+- 浏览器专项测试 **17 / 17 通过、控制台 0 未捕获错误**（临时用户 / 带真实封面的临时角色 / 会话已清理）：
+  - 初始欢迎语楼层：`data-wallpaper-source="cover"`，`--floor-wallpaper` 与伪元素 `background-image` 均为角色卡 `cover_url`，`background-size: cover`。
+  - 开启自动生图 + 自动语音并真实发送消息：流式思考中楼层继承封面；助手回复落库后配图尚在生成（加载面板可见）时当前楼层仍为 `cover` 壁纸；自动配图完成后该楼层变为 `generated`，伪元素即渲染生成配图；初始楼层保持 `cover`。
+  - 自动语音完成后 `HTMLMediaElement.play()` 被自动调用 1 次，目标 `src` 为该回复的语音 URL（测试用 play 探针验证自动朗读调用，避免实际声音输出）；自动生图 / 语音请求的 `message_id` 均为刚完成的助手消息。
+  - 关闭自动生成并保存后发送第二条回复：无新的生图 / 语音请求与自动播放；新楼层 `data-wallpaper-source="inherited"`，壁纸 URL 与上一层生成配图完全一致，链为 `cover → generated → inherited`。
+  - 说明：生产 MiniMax 上游额度仍限制真实生图 / TTS，以上媒体返回使用与真实资源同构的测试数据（配图为 SVG data URL、语音为测试 URL，并模拟 GET 消息列表保留已落库创作）；壁纸计算、播放调用、持久化字段与真实回复均走当前生产 / 本地代码，额度恢复后无需改代码。
+- 截图：`docs/screenshots/user-flow/14-floor-wallpaper-cover.png`（初始封面楼层 + 配图生成中沿用封面）、`15-floor-wallpaper-generated.png`（当前楼层切换为生成配图壁纸）、`16-floor-wallpaper-inherited.png`（无配图的新楼层继承上一层生成配图，链为 cover → generated → inherited）。
+
 ## 5. 角色创建与权限边界
 
 - 所有登录用户都可以创建角色卡；普通用户创建强制进入 `draft`、`source=created`，且不能通过 `PUT /characters/{id}` 的 `status` / `source` 字段绕过发布校验。
@@ -194,6 +224,7 @@
 - **多人设追加测试**：后端 API 19 / 19 通过，浏览器 UI 14 / 14 通过（2026-12-20，详见第 4.1 节）。
 - **思考中状态提示追加测试**：浏览器 UI 9 / 9 通过（真实发送 + 模拟思考模式 / 长等待，详见第 4.2 节）。
 - **模型设置与自动生成追加测试**：浏览器 UI 18 / 18 通过（模型设置 / 自动生成触发 / 结果挂载 / 关闭开关 / 手动按钮模型传递，详见第 4.3 节）。
+- **楼层壁纸与自动朗读追加测试**：浏览器 UI 17 / 17 通过（初始封面 → 生成配图设为本楼层壁纸 → 无配图楼层继承上一层；自动语音完成后自动调用播放朗读，详见第 4.4 节）。
   - 测试时 MiniMax 生图 / TTS 上游均返回 `2056 已达到 Token Plan 用量上限`：对话页 AI 创作抽屉正确展示可读错误且无静默失败；补充直测 `POST /images/generate` 与 `POST /voices/generate` 同样返回该上游 502 错误。生图 / 语音的模型与音色选项、请求链路、错误展示均已验证；此前既有额度正常时已实测生成真实图片与 MP3。额度恢复后即可用，本次没有为了绕过额度限制而修改上游或后端。
 - `npm run build` 通过；后端全部改动 PHP 文件经 `php-parser` 语法检查通过。
 

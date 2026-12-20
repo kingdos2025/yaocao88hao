@@ -121,7 +121,15 @@ export default function MessageActions({
     if (!playTick || !autoPlayRef.current) return
     autoPlayRef.current = false
     const audio = audioRef.current
-    if (audio) audio.play().catch(() => {})
+    if (!audio) return
+    try {
+      const playback = audio.play()
+      if (playback?.catch) {
+        playback.catch(() => toast('语音已生成，浏览器阻止了自动朗读，请点击播放'))
+      }
+    } catch {
+      toast('语音已生成，请点击播放开始朗读')
+    }
   }, [playTick])
 
   useEffect(
@@ -165,10 +173,15 @@ export default function MessageActions({
       void run('image', { model: autoGenerate.imageModel || imageModel || undefined })
     }
     if (autoGenerate.voice && !voice && !inFlight.current.voice) {
+      // 对话后自动生成语音：生成完成即自动播放 / 朗读，用户手动暂停后不会再次自动播放
+      autoPlayRef.current = true
       void run('voice', {
         voice_id: pickVoice(),
         model: autoGenerate.ttsModel || ttsModel || undefined,
         format: 'mp3',
+      }).then((created) => {
+        if (created) setPlayTick((value) => value + 1)
+        else autoPlayRef.current = false
       })
     }
     // 仅在自动生成目标或消息切换时检查；run/image/voice 等随渲染变化不应重复触发

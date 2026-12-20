@@ -25,6 +25,7 @@ import { toast } from './kit'
 import { chatsApi } from '../api/endpoints'
 import { queryKeys } from '../api/queryKeys'
 import { mapSession } from '../api/mappers'
+import { resolveApiAsset } from '../config'
 import {
   useChatMessages,
   useChatOptions,
@@ -51,6 +52,23 @@ const makeId = () =>
 const initialSessionFromUrl = () => {
   if (typeof window === 'undefined') return ''
   return new URLSearchParams(window.location.search).get('session') || ''
+}
+
+/** 单条角色回复最新一张已完成的配图 → 该对话楼层的壁纸 URL */
+const wallpaperFromMessage = (message) => {
+  if (!message || message.role !== 'assistant') return ''
+  const completed = (Array.isArray(message.creations) ? message.creations : [])
+    .filter((creation) => creation?.type === 'image' && creation?.status === 'completed')
+    .sort((a, b) => Number(a.id) - Number(b.id))
+  for (let index = completed.length - 1; index >= 0; index -= 1) {
+    const result = completed[index].result || {}
+    const raw = (Array.isArray(result.urls) && result.urls[0])
+      || result.url
+      || (Array.isArray(result.files) && result.files[0] ? `/api/v1/media/images/${result.files[0]}` : '')
+    const resolved = raw ? resolveApiAsset(raw) : ''
+    if (resolved) return resolved
+  }
+  return ''
 }
 
 export default function ChatView({ char, onBack }) {
@@ -549,6 +567,40 @@ export default function ChatView({ char, onBack }) {
     return list
   }, [sessions, fallbackSession])
 
+  /**
+   * 对话楼层壁纸继承链：
+   * - 初始楼层（第一个助手回复 / 欢迎语）使用角色卡封面图；
+   * - 某条助手回复若已有完成的配图（自动或手动生成），该楼层壁纸切换为该配图；
+   * - 某条助手回复尚未生成配图（关闭自动、生成中或失败）则继续沿用上一层已生效的壁纸。
+   * 只遍历已落库的助手楼层；流式回复占位沿用链尾（上一层）壁纸。
+   */
+  const floorWallpapers = useMemo(() => {
+    const cover = char.image || ''
+    const map = new Map()
+    let inherited = cover
+    let fromGenerated = false
+    for (const message of ordered) {
+      if (message.role !== 'assistant') continue
+      const own = wallpaperFromMessage(message)
+      const url = own || inherited || cover
+      map.set(String(message.id), {
+        url,
+        source: own ? 'generated' : (fromGenerated ? 'inherited' : 'cover'),
+      })
+      if (own) {
+        inherited = own
+        fromGenerated = true
+      }
+    }
+    return {
+      map,
+      tail: {
+        url: inherited || cover,
+        source: fromGenerated ? 'inherited' : 'cover',
+      },
+    }
+  }, [ordered, char.image])
+
   return (
     <div className="chat-layout">
       {/* 桌面端聊天记录栏：显示真实会话（同一角色可保留多个会话） */}
@@ -659,9 +711,15 @@ export default function ChatView({ char, onBack }) {
               </div>
             ) : null}
 
-            {ordered.map((m) => (
+            {ordered.map((m) => {
+              const wallpaper = m.role === 'assistant' ? floorWallpapers.map.get(String(m.id)) : null
+              return (
               <div key={m.id} className={`msg${m.role === 'user' ? ' is-user' : ''}`}>
-                <div className={`bubble ${m.role === 'user' ? 'is-user' : 'is-ai'}`}>
+                <div
+                  className={`bubble ${m.role === 'user' ? 'is-user' : 'is-ai'}${wallpaper?.url ? ' has-floor-wallpaper' : ''}`}
+                  data-wallpaper-source={wallpaper?.source || undefined}
+                  style={wallpaper?.url ? { '--floor-wallpaper': `url(${JSON.stringify(wallpaper.url)})` } : undefined}
+                >
                   {m.role === 'user' ? (
                     <p className="whitespace-pre-wrap">{m.content}</p>
                   ) : (
@@ -683,12 +741,17 @@ export default function ChatView({ char, onBack }) {
                   )}
                 </div>
               </div>
-            ))}
+              )
+            })}
 
             {/* 正在流式生成的回复 */}
             {streaming && (
               <div className="msg">
-                <div className="bubble is-ai">
+                <div
+                  className={`bubble is-ai${floorWallpapers.tail.url ? ' has-floor-wallpaper' : ''}`}
+                  data-wallpaper-source={floorWallpapers.tail.source}
+                  style={floorWallpapers.tail.url ? { '--floor-wallpaper': `url(${JSON.stringify(floorWallpapers.tail.url)})` } : undefined}
+                >
                   {stream.text ? (
                     <StreamingMarkdown content={stream.text} final={false} />
                   ) : (

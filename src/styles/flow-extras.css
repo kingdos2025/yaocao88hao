@@ -1707,3 +1707,40 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
+
+/* ==================================================================
+ * 对话楼层壁纸：
+ *   初始楼层 = 角色卡封面；已生成配图的楼层 = 该配图；
+ *   未生成配图的后续楼层沿用上一层壁纸。文字层叠加暗色渐变保证可读性。
+ * ================================================================== */
+.bubble.is-ai.has-floor-wallpaper {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-color: rgba(157, 134, 253, 0.26);
+  background-color: #151222;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+}
+.bubble.is-ai.has-floor-wallpaper::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-image: var(--floor-wallpaper);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: cover;
+  opacity: 0.46;
+  transform: scale(1.03);
+  pointer-events: none;
+}
+.bubble.is-ai.has-floor-wallpaper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(180deg, rgba(10, 8, 18, 0.2) 0%, rgba(10, 8, 18, 0.48) 48%, rgba(10, 8, 18, 0.82) 100%),
+    radial-gradient(ellipse at top right, rgba(157, 134, 253, 0.16), transparent 62%);
+  pointer-events: none;
+}
