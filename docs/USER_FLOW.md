@@ -7,7 +7,7 @@
 | 环节 | 用户可做的事 | 关键接口 |
 | --- | --- | --- |
 | 登录 / 注册 | 邮箱密码登录、注册；不再在登录面板展示演示账号密码；已有 token 但 `/auth/me` 网络失败时提供“重试连接 / 重新登录”门禁，不再白屏 | `POST /auth/login`、`POST /auth/register`、`GET /auth/me` |
-| 选卡 | 游客可看公开已发布角色；登录后自己的草稿与已发布角色均可进入对话 | `GET /public/characters`、`GET /characters` |
+| 选卡 | 游客可看公开已发布角色；登录后自己的草稿与已发布角色均可进入对话；首页五个频道与搜索结果按每页 24 条**滚动预加载下一页**（加载中 / 到底 / 重试状态） | `GET /public/characters`、`GET /characters`（`page`、`per_page`、频道筛选/排序参数） |
 | 充值（先接 USDT） | 选套餐 → 创建订单 → 复制 TRC-20 收款地址与应付金额 → 转账后提交 TxID → 后端向链上核验 → 自动开通会员并发放赠送钻石；支持“我的订单 / 继续支付 / 取消订单” | `GET /payment-options`、`POST /orders`、`POST /orders/{id}/submit-tx`、`POST /orders/{id}/cancel`、`GET /orders`、`GET /orders/{id}` |
 | 任务 | 真实任务列表 / 每日聊天进度 / 北京时间重置倒计时 / 签到 / 领取奖励 / “去完成”行动入口；已完成任务可折叠展开；错误可重试 | `GET /tasks`、`POST /tasks/sign-in`、`POST /tasks/{id}/claim`、`GET /tasks/{id}/progress` |
 | 开始对话 | 给自己可见的角色自动建会话并落库显示角色 `first_mes` 开场白（替换 `{{char}}` / `{{user}}` 等变量）；可保留同一角色的多个会话并在聊天记录栏切换 | `POST /chats`、`GET /chats`、`GET /chats/{id}/messages` |
@@ -236,6 +236,68 @@
   - 手动 `scrollTop = 0`：当前楼层自动切回第 1 层；手动滚到距底 90px（越过阅读线且未触发原有 80px 吸底）：当前楼层自动切到第 2 层；手动滚到底部：当前楼层自动切回最后一层（第 4 层）。
 - 截图：`docs/screenshots/user-flow/17-floor-nav-bottom.png`（4 个楼层刻度，底部当前楼层高亮）、`18-floor-nav-top.png`（点击欢迎语定位后顶部楼层高亮）。
 
+### 4.6 首页角色频道 / 搜索：滚动预加载下一页（2026-12-20 深夜）
+
+**问题**：首页角色卡网格（`ExploreGrid`）此前用普通 `useQuery` 一次性拉取第 1 页（登录 `/characters` `per_page=100`、游客 `/public/characters` `per_page=24`），没有分页也没有滚动预加载，生产 700+ 张角色中只有第一页可见；且 `官方 / 榜单 / 最新 / 老公 / 发现` 五个频道都走同一个 `useCharacters`，只能在前端对已加载的少量数据做筛选 / 排序，无法继续加载下一页。搜索页也复用同一个网格与 Hook。
+
+**后端（提交 `fe5b350`，`CrudController` / `CharacterController` / `PublicController` / 两个角色 Resource）**
+
+- `CrudController`（后台通用 CRUD 基类）新增可选能力，默认不改变其他资源：
+  - `$searchableRelations`：关键字搜索额外匹配关联表（角色 `tags.name`）；
+  - `$searchableJson`：额外以 LIKE 匹配 JSON / 文本列（角色 `tags_raw`）；
+  - `$sortable`：追加允许排序字段白名单；
+  - 非 `id` 排序时自动追加 `id` 同向次排序，保证相同点赞 / 时间值在分页时稳定，不重复不漏项。
+- `CharacterController`（登录 `/characters`）：
+  - 新增筛选 `lead`、`source`；搜索覆盖 `name` / `play_guide` / `tags.name` / `tags_raw`；
+  - 可排序 `likes_count` / `chats_count` / `views_count` / `favorites_count` / `rating` / `published_at` / `created_at` / `grade`；
+  - 新增 `sort=hot`（`COALESCE(likes_count,0)+COALESCE(chats_count,0)+COALESCE(favorites_count,0)`，与前端 `mapCharacter.hot` 一致）与 `sort=latest`（`COALESCE(published_at, created_at)`，与前端 `createdAt` 一致），均用 `id` 同向稳定排序。
+- `PublicController`（游客 `/public/characters`）：
+  - 新增 `lead`、`source` 筛选；搜索同样覆盖名称 / 游玩攻略 / 标签名 / `tags_raw`；
+  - 新增 `hot`、`latest` 排序，其他原有字段排序追加 `id` 同向稳定次排序。
+- `CharacterResource` / `PublicCharacterResource` 新增下发 `source`（`created/import/system`，仅用于频道筛选展示，不含任何创作者私有设定）。
+
+**前端数据层（`endpoints.js`、`queryKeys.js`、`hooks.js`）**
+
+- `endpoints.js`：新增 `publicApi.charactersPage(params)` / `charactersApi.listPage(params)`，把后端数组响应（或未来带 meta 的 paginator）归一化为 `{ items, page, perPage, hasMore, nextPage }`；当前每页固定 24 条；现有 `list()` / `characters()`（工作室、搜索计数旧调用）保持兼容。
+- `queryKeys.characters(scope, tab, keyword)`：查询键包含登录态 scope、频道 tab 与关键字；`invalidateQueries({ queryKey: ['characters'] })` 仍可整体失效。
+- `useCharacters(tab, query)` 改为 TanStack `useInfiniteQuery`：
+  - `initialPageParam: 1`、`getNextPageParam: lastPage.nextPage`；每页 24 条；
+  - 登录态走 `/characters`（`status=published`），游客走 `/public/characters`；
+  - 频道参数下沉到服务端：
+    - `discover`：`sort=id&direction=desc`；
+    - `official`：`source=system&sort=id&direction=desc`（不再前端 `slice(0,12)` 截断，官方角色有多少加载多少，当前 24 张）；
+    - `rank`：`sort=hot&direction=desc`；
+    - `latest`：`sort=latest&direction=desc`；
+    - `husband`：`lead=male&sort=id&direction=desc`（服务端筛选全部男性角色，当前 6 张；不会因为第 1 页全为女性而显示空列表）；
+    - 搜索：附加 `search=<关键字>`，五个频道与搜索共用同一套分页参数。
+  - 分页结果按角色 `id` 去重合并（实时新增角色会导致 offset 页边界轻微重叠，去重后不会出现重复 React key / 重复卡片）；
+  - 返回仍保留 `data`（合并、按 tab / 关键词安全过滤后的列表）、`items`、`isBackend`，并透出 `isLoading` / `isError` / `error` / `refetch` / `hasNextPage` / `isFetchingNextPage` / `fetchNextPage`。
+
+**前端界面（`ExploreGrid.jsx`、`flow-extras.css`）**
+
+- 哨兵预加载：在网格底部渲染 `.explore-more-inner.is-sentinel`（“继续下滑，自动加载更多”）；`IntersectionObserver` 以 `.app-scroll` 为 root、底部 `rootMargin` 360px 提前预加载下一页（在距离底部约 180px 时就发起第 2 页请求，不必拖到最底）；不支持 `IntersectionObserver` 时回退为 `.app-scroll` scroll 监听。
+- 状态提示：
+  - 首次加载：`.explore-status.is-loading` 旋转圆环 + “正在加载角色卡…”；
+  - 预加载 / 下一页加载中：`.explore-more-inner.is-loading` 紫色圆角胶囊 + 转圈 + “正在加载下一页…”；
+  - 下一页失败：`.explore-more-inner.is-error` 显示“加载下一页失败：<后端错误>”与「重试」按钮；失败后停止自动触发，由用户点击重试，不会无限重试；
+  - 首次失败：空状态样式 + 错误信息 + 「重试加载」按钮；
+  - 没有下一页：`.explore-more-inner.is-end` “已经到底啦 · 共加载 N 张角色卡”；末页刚好整页（官方 24 条）时会在滚动到底后再确认一次空页，然后固定为到底状态；老公频道 6 条首屏即显示到底提示，继续下滑不重复请求。
+- 保留原有行为：6 号位后的 VIP 推广卡只在全部已加载列表索引 6 处插入一次；卡片指针高光、搜索页同一 `ExploreGrid`、偏好「显示 NSFW 图片」关闭时的本地过滤均保留；NSFW 隐藏导致当前页可见数量减少时，哨兵仍会自动补拉下一页直到填满或到底。
+- 搜索页（`SearchPage.jsx`）复用 `ExploreGrid`，只加载 / 计数当前已加载的匹配角色；随滚动加载下一页后计数自动更新（如搜索“女”：首屏“找到 24 个角色” → 加载完第 2 页“找到 27 个角色”）。
+
+**验证（2026-12-20 深夜，生产后端 + 本地 Vite）**
+
+- 后端 5 个 PHP 文件经 `php-parser` 语法检查通过；推送 `fe5b350` 后生产接口实测：
+  - `/public/characters` 与登录 `/characters`：`lead=male` 仅返回 6 张男性卡、`source=system` 返回 24 张官方卡、`sort=hot` 按热度降序（首项“手作面包房的清晨”）、`sort=latest` 按发布时间降序、`search=治愈` 命中标签搜索；`source` 字段正常下发。
+- 前端 `npm run build` 通过。
+- 浏览器专项测试 **21 / 21 通过、控制台 0 未捕获错误**（临时用户 58、偏好 `show_nsfw=true`、已通过后台删除）：
+  - 首屏 24 张；在距底部约 180px 时底部出现“正在加载下一页…”转圈胶囊，页面尚差约 180px 到底就发出 `page=2&per_page=24`（真实预加载，不是触底才请求）；
+  - 加载完成后卡片从 24 继续增加（实时入库期间去重后为 47~48 张，无重复渲染），加载胶囊消失并恢复“继续下滑，自动加载更多”；
+  - **全部五个频道**逐一验证：官方 `source=system` 首屏 24 张、首卡“山间民宿的冬日”与接口一致、滚动后到底提示“共加载 24 张角色卡”；榜单 `sort=hot` 首卡与全站热度第一一致、滚动加载第 2 页；最新 `sort=latest` 请求正确、滚动加载第 2 页；老公 `lead=male` 6 张全部为男性且顺序与接口一致、首屏即“已经到底啦 · 共加载 6 张角色卡”、继续下滑不重复请求；发现 `sort=id desc` 首屏 24 → 预加载第 2 页；
+  - 登录态走 `/characters`（含 `status=published`），游客态走 `/public/characters`，两者都能滚动预加载第 2 页（游客 24 → 47/48 张）；
+  - 搜索页输入“女”：请求带 `search=女`，首屏 24 张（“找到 24 个角色”），滚动后自动加载第 2 页至 27 张（“找到 27 个角色”、到底提示“共加载 27 张角色卡”）。
+- 截图：`docs/screenshots/user-flow/19-explore-infinite-loading.png`（首页发现频道底部“正在加载下一页…”加载胶囊）、`20-explore-infinite-loaded.png`（第 2 页追加后的首页角色网格）。
+
 ## 5. 角色创建与权限边界
 
 - 所有登录用户都可以创建角色卡；普通用户创建强制进入 `draft`、`source=created`，且不能通过 `PUT /characters/{id}` 的 `status` / `source` 字段绕过发布校验。
@@ -256,6 +318,7 @@
 - **模型设置与自动生成追加测试**：浏览器 UI 18 / 18 通过（模型设置 / 自动生成触发 / 结果挂载 / 关闭开关 / 手动按钮模型传递，详见第 4.3 节）。
 - **楼层壁纸与自动朗读追加测试**：浏览器 UI 17 / 17 通过（初始封面 → 生成配图设为本楼层壁纸 → 无配图楼层继承上一层；自动语音完成后自动调用播放朗读，详见第 4.4 节）。
 - **对话楼层定位条追加测试**：浏览器 UI 13 / 13 通过（真实 4 个助手楼层、刻度显示 / 高亮样式 / 点击平滑定位 / 阅读线滚动跟踪 / 底部规则，详见第 4.5 节）。
+- **首页频道 / 搜索无限滚动追加测试**：后端接口筛选 / 排序实测通过、PHP 语法检查通过；浏览器 UI 21 / 21 通过（五个频道 + 搜索 + 游客预加载 / 加载态 / 到底态 / 实测去重，详见第 4.6 节）。
   - 测试时 MiniMax 生图 / TTS 上游均返回 `2056 已达到 Token Plan 用量上限`：对话页 AI 创作抽屉正确展示可读错误且无静默失败；补充直测 `POST /images/generate` 与 `POST /voices/generate` 同样返回该上游 502 错误。生图 / 语音的模型与音色选项、请求链路、错误展示均已验证；此前既有额度正常时已实测生成真实图片与 MP3。额度恢复后即可用，本次没有为了绕过额度限制而修改上游或后端。
 - `npm run build` 通过；后端全部改动 PHP 文件经 `php-parser` 语法检查通过。
 
@@ -265,6 +328,6 @@
 2. **AI 生图 / TTS 尚未扣费或限流**：`GenerationController` 当前直接调用上游并入库，不扣钻石 / 金币，也没有每日限额；`generate` 的同步超时已放宽（图片 240s / 语音 90s），但若上游额度不足（例如本次生图与 TTS 遇到的 2056 用量上限）会返回明确错误。**当前生产上游 MiniMax Token Plan 用量已满，需升级 / 补充额度后生图与语音才能成功生成。**
 3. **任务表缺少发布类任务**：`publish_card` 动作已接线，但生产任务表当前没有该类型的任务记录；需要在后台新增才会出现进度。若新增 `invite` / `telegram` 等任务，也需确认目标值配置合理。
 4. **预设 / 世界书运营配置**：生产预设均私密非默认、世界书为 0，普通用户预设 / 长期记忆下拉为空是权限和数据的正确表现，不是界面没接；建议管理员发布一份公开预设或设置默认预设、创建公开世界书后体验完整设置项。
-5. **未纳入本次变更的已知次要项**：Explore 的搜索结果分页元信息、收藏列表页面、会员升级的等值统计字段（`total_spent` 等尚未由 UserResource 返回真实聚合）、图片/语音的历史记录页 “History” 仍是计数提示、提现 / 兑换码仍是未开放提示。这些不影响本次主链路闭环，但建议后续迭代。
+5. **未纳入本次变更的已知次要项**：角色列表接口尚未返回 paginator 的 `total/last_page` 元信息（当前前端按每页数量判断是否还有下一页，末页刚好整页时会多确认一次空页；搜索“找到 N 个角色”为已加载数量，随滚动递增）、收藏列表页面、会员升级的等值统计字段（`total_spent` 等尚未由 UserResource 返回真实聚合）、图片/语音的历史记录页 “History” 仍是计数提示、提现 / 兑换码仍是未开放提示。这些不影响本次主链路闭环，但建议后续迭代。
 6. **旧模拟支付 / 无签名回调永久关闭**：部署后任何调用 `/api/v1/payments/callback` 都会得到 404；前端已无该调用。
 7. **测试数据清理**：临时用户通过后台软删除；其测试订单 / 会员流水保留在数据库（仅关联已软删的用户，真实用户不可见）。生产支付渠道测试后已删除，当前 `payment_channels` 为空。

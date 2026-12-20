@@ -8,7 +8,7 @@
  */
 export const queryKeys = {
   /* 前台业务 */
-  characters: (scope = 'auth') => ['characters', scope],
+  characters: (scope = 'auth', tab = 'discover', query = '') => ['characters', scope, tab, query],
   character: (id) => ['character', String(id)],
   myCharacters: (userId) => ['myCharacters', userId],
   tags: ['tags'],

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from './AuthProvider'
 import { queryKeys } from './queryKeys'
 import {
@@ -56,18 +56,19 @@ function useBackendQuery({ key, fetcher, enabled = true, initial = null, select,
 
 /* --------------------------- 角色列表 --------------------------- */
 
-/** tab 语义作用于后端返回的数据（字段：rating→grade、lead、likes_count→hot） */
+/** tab 语义作用于后端返回的数据（字段：grade、lead、likes_count→hot） */
 function filterByTab(list, tab, query = '') {
   let result = list
   switch (tab) {
     case 'official':
-      result = list.slice(0, 12)
+      // 官方频道：后端已按 source=system 过滤；旧数据未下发 source 时仅作兼容，不再截断成 12 张
+      result = list.filter((c) => !c.raw || c.raw.source == null || c.raw.source === 'system')
       break
     case 'rank':
-      result = [...list].sort((a, b) => (b.hot || 0) - (a.hot || 0))
+      result = [...list].sort((a, b) => (b.hot || 0) - (a.hot || 0) || Number(b.id) - Number(a.id))
       break
     case 'latest':
-      result = [...list].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      result = [...list].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || Number(b.id) - Number(a.id))
       break
     case 'husband':
       result = list.filter((c) => c.lead === 'male')
@@ -80,33 +81,93 @@ function filterByTab(list, tab, query = '') {
   return result.filter(
     (c) =>
       c.title?.toLowerCase().includes(q) ||
-      c.description?.toLowerCase().includes(q) ||
+      c.playGuide?.toLowerCase().includes(q) ||
       c.tags?.some((tag) => tag.toLowerCase().includes(q)),
   )
+}
+
+const CHARACTER_PAGE_SIZE = 24
+
+/** 首页频道 / 搜索的列表查询参数：筛选与排序下沉到后端，保证分页后的每一页语义一致 */
+function characterPageParams({ tab, query, page }) {
+  const params = { page, per_page: CHARACTER_PAGE_SIZE }
+  const keyword = String(query || '').trim()
+  if (keyword) params.search = keyword
+  switch (tab) {
+    case 'official':
+      params.source = 'system'
+      params.sort = 'id'
+      params.direction = 'desc'
+      break
+    case 'latest':
+      params.sort = 'latest'
+      params.direction = 'desc'
+      break
+    case 'rank':
+      params.sort = 'hot'
+      params.direction = 'desc'
+      break
+    case 'husband':
+      params.lead = 'male'
+      params.sort = 'id'
+      params.direction = 'desc'
+      break
+    default:
+      params.sort = 'id'
+      params.direction = 'desc'
+  }
+  return params
 }
 
 /**
  * 角色列表：已登录走完整接口，未登录走公开只读接口（首页可预览）。
  * 公开接口只返回已发布 + 公开可见的角色，且已裁剪创作者私有设定。
+ * 使用无限查询：每页 24 条，滚动接近底部时由页面观察器触发 fetchNextPage 预加载下一页。
  */
 export function useCharacters(tab = 'discover', query = '') {
   const { isAuthenticated } = useAuth()
-  const result = useBackendQuery({
-    key: queryKeys.characters(isAuthenticated ? 'auth' : 'public'),
-    fetcher: async () => {
-      const list = isAuthenticated
-        ? await charactersApi.list()
-        : await publicApi.characters()
-      return list.map(mapCharacter)
+  const scope = isAuthenticated ? 'auth' : 'public'
+  const keyword = String(query || '').trim()
+  const result = useInfiniteQuery({
+    queryKey: queryKeys.characters(scope, tab, keyword),
+    queryFn: async ({ pageParam = 1 }) => {
+      const page = Math.max(1, Number(pageParam) || 1)
+      const params = characterPageParams({ tab, query: keyword, page })
+      const response = isAuthenticated
+        ? await charactersApi.listPage(params)
+        : await publicApi.charactersPage(params)
+      const rawItems = Array.isArray(response?.items) ? response.items : []
+      return {
+        ...response,
+        page,
+        items: rawItems.map(mapCharacter),
+      }
     },
-    initial: [],
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => lastPage?.nextPage ?? undefined,
     enabled: true,
   })
-  const list = useMemo(
-    () => filterByTab(result.data, tab, query),
-    [result.data, tab, query],
-  )
-  return { ...result, data: list, items: list }
+  const rawList = useMemo(() => {
+    const seen = new Set()
+    const merged = []
+    for (const page of result.data?.pages || []) {
+      for (const item of Array.isArray(page?.items) ? page.items : []) {
+        const key = String(item.id ?? item.backendId ?? '')
+        if (key && seen.has(key)) continue
+        if (key) seen.add(key)
+        merged.push(item)
+      }
+    }
+    return merged
+  }, [result.data])
+  const list = useMemo(() => filterByTab(rawList, tab, keyword), [rawList, tab, keyword])
+  return {
+    ...result,
+    data: list,
+    items: list,
+    isBackend: Boolean(result.isSuccess),
+    totalLoaded: rawList.length,
+  }
 }
 
 export function useCharacter(id) {

@@ -1,5 +1,35 @@
 import { get, post, put, patch, del, itemsOf, streamRequest } from './client'
 
+/**
+ * 角色列表分页结果归一化。
+ * 后端当前把 paginator 直接包在 data 中（JSON 序列化后是数组，无 meta / Link），
+ * 这里兼容数组响应与带 meta 的标准 paginator，统一输出 nextPage 供无限滚动使用。
+ */
+function charactersPageOf(result, page, perPage) {
+  if (Array.isArray(result)) {
+    const hasMore = result.length >= perPage
+    return {
+      items: result,
+      page,
+      perPage,
+      hasMore,
+      nextPage: hasMore ? page + 1 : null,
+    }
+  }
+  const items = Array.isArray(result?.data) ? result.data : []
+  const meta = result?.meta || {}
+  const current = Number(meta.current_page ?? page) || page
+  const last = Number(meta.last_page ?? 0)
+  const hasMore = last > 0 ? current < last : items.length >= perPage
+  return {
+    items,
+    page: current,
+    perPage,
+    hasMore,
+    nextPage: hasMore ? current + 1 : null,
+  }
+}
+
 /* --------------------------- 认证 --------------------------- */
 export const authApi = {
   login: (email, password) =>
@@ -19,6 +49,12 @@ export const authApi = {
 export const publicApi = {
   characters: (params = {}) =>
     get('/public/characters', { query: { per_page: 24, ...params } }).then(itemsOf),
+  charactersPage: (params = {}) => {
+    const page = Math.max(1, Number(params.page) || 1)
+    const perPage = Math.max(1, Number(params.per_page) || 24)
+    return get('/public/characters', { query: { per_page: perPage, ...params, page } })
+      .then((result) => charactersPageOf(result, page, perPage))
+  },
   character: (id) => get(`/public/characters/${id}`),
   tags: () => get('/public/tags'),
 }
@@ -27,6 +63,12 @@ export const publicApi = {
 export const charactersApi = {
   list: (params = {}) =>
     get('/characters', { query: { per_page: 100, status: 'published', ...params } }).then(itemsOf),
+  listPage: (params = {}) => {
+    const page = Math.max(1, Number(params.page) || 1)
+    const perPage = Math.max(1, Number(params.per_page) || 24)
+    return get('/characters', { query: { per_page: perPage, status: 'published', ...params, page } })
+      .then((result) => charactersPageOf(result, page, perPage))
+  },
   get: (id) => get(`/characters/${id}`),
   tags: () => get('/tags'),
   create: (payload) => post('/characters', payload),

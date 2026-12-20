@@ -1841,3 +1841,112 @@
     padding-right: 27px;
   }
 }
+
+/* ==================================================================
+ * 角色卡频道 / 搜索结果：滚动预加载下一页
+ * ================================================================== */
+.explore-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 220px;
+  color: var(--app-text-secondary);
+  font-size: 13px;
+}
+.explore-spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(231, 228, 242, 0.2);
+  border-top-color: var(--app-primary);
+  border-radius: 50%;
+  animation: explore-spin 0.72s linear infinite;
+}
+@keyframes explore-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.explore-more {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  max-width: var(--max-content-width);
+  margin: 0 auto;
+  padding: 20px 12px calc(18px + env(safe-area-inset-bottom, 0px));
+}
+.explore-more-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--app-text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+.explore-more-inner.is-loading {
+  border-color: var(--app-divider);
+  background: var(--app-surface);
+  color: var(--app-text-secondary);
+}
+.explore-more-inner.is-sentinel {
+  color: var(--app-text-tertiary);
+  letter-spacing: 0.02em;
+}
+.explore-sentinel-line {
+  display: inline-block;
+  width: 2px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--app-primary);
+  animation: explore-sentinel-pulse 1.4s ease-in-out infinite;
+}
+@keyframes explore-sentinel-pulse {
+  0%,
+  100% {
+    opacity: 0.28;
+    transform: scaleY(0.6);
+  }
+  50% {
+    opacity: 0.82;
+    transform: scaleY(1);
+  }
+}
+.explore-more-inner.is-error {
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-color: rgba(244, 63, 94, 0.24);
+  border-radius: 14px;
+  background: rgba(244, 63, 94, 0.08);
+  color: #fda4af;
+}
+.explore-more-inner.is-error .btn {
+  flex-shrink: 0;
+}
+.explore-more-inner.is-end {
+  opacity: 0.72;
+}
+.explore-error {
+  min-height: 260px;
+}
+.explore-retry {
+  margin-top: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .explore-spinner {
+    animation-duration: 1.6s;
+  }
+  .explore-sentinel-line {
+    animation: none;
+    opacity: 0.6;
+  }
+}
