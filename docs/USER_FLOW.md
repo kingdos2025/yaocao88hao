@@ -298,6 +298,36 @@
   - 搜索页输入“女”：请求带 `search=女`，首屏 24 张（“找到 24 个角色”），滚动后自动加载第 2 页至 27 张（“找到 27 个角色”、到底提示“共加载 27 张角色卡”）。
 - 截图：`docs/screenshots/user-flow/19-explore-infinite-loading.png`（首页发现频道底部“正在加载下一页…”加载胶囊）、`20-explore-infinite-loaded.png`（第 2 页追加后的首页角色网格）。
 
+### 4.7 模型计费并入对话 / 生图 / TTS 模型管理（2026-12-21）
+
+**入口与字段**
+
+- 管理台移除独立的「模型计费」菜单、资源与 `/admin/model-prices` 接口；计费直接挂在三个模型管理表单中，保存模型连接立即同步到结算价格表 `ai_model_prices`：
+  - 对话模型：`输入收费价（USD / 1M tokens）`、`输出收费价（USD / 1M tokens）`、可选的缓存命中 / 缓存写入收费价，以及「启用按量计费」开关；默认模型 `MiniMax-M3.1-Flash` 同步为 `model_type=chat` 价格行。
+  - 生图模型：`每张图片收费价（USD / 张）` + 「启用按量计费」；列表直接显示「$0.0035 / 张」。
+  - TTS模型：`计费时长（秒）` + `该时长收费价（USD）` + 「启用按量计费」；例如 `10` 秒 + `0.01` 即「每 10 秒 $0.01」，列表显示「$0.01 / 10 秒」。
+- 对话模型计费仍按 token 用量（输入 / 输出 / 缓存命中 / 缓存写入，USD / 1M tokens）；生图按成功张数 × 每张价；TTS 改为**按秒计费**：预授权按文本长度和语速估算秒数，成功后按 MiniMax 返回的 `audio_length`（`duration_ms` 毫秒）换算实际秒数结算，公式为 `音频秒数 ÷ unit_seconds × unit_price × 10,000`，缺失时长才回退估算。原先按千字符（kchar）的 TTS 口径已废弃。
+- 启用计费且连接为 `active` 时，后端校验必填价必须大于 0（对话输入 / 输出、生图每张价、TTS 时长与价格）；媒体连接的 API Key 可留空，服务端回退 `MINIMAX_API_KEY`，不再因新建生图 / TTS 模型行覆盖环境密钥而失效。
+- 数据库迁移：`api_connections` 增加计费列（`input_price`、`output_price`、`cache_read_price`、`cache_write_price`、`unit_price`、`unit_seconds`、`billing_enabled`）；`ai_model_prices` 增加 `api_connection_id`、`unit_seconds`。模型连接删除 / 改为 disabled / 改为 error 时，同步停用其结算价格行。
+
+**已写入生产的 MiniMax 官方 USD 价（2026-12-21）**
+
+| 模型 | 计费口径与落库值 |
+| --- | --- |
+| `MiniMax-M3.1-Flash`（对话连接 #2） | 输入 $0.15 / 1M tokens；输出 $0.60 / 1M tokens；缓存命中 $0.015 / 1M tokens；缓存写入留空按输入价 |
+| `image-01`、`image-01-live` | 各 1 条生图模型连接，每张 $0.0035 |
+| `speech-2.8-hd`、`speech-2.6-hd`、`speech-02-hd` | 每 10 秒 $0.01（即 $0.001/秒） |
+| `speech-2.8-turbo`、`speech-2.6-turbo`、`speech-02-turbo` | 每 10 秒 $0.006（即 $0.0006/秒） |
+
+价格来自 MiniMax 国际站 USD 官方定价（`https://platform.minimax.io/docs/pricing/overview`），直接作为用户收费价、不另乘倍率。TTS 官方按字符计费（HD $100 / 1M 计费字符、Turbo $60 / 1M 计费字符；国内站 HD ¥3.50 / 万字符、Turbo ¥2.00 / 万字符，1 个汉字算 2 个计费字符），按约 10 个计费字符/秒（约 5 个汉字/秒、1x 语速）折算为每秒价并配置为「每 10 秒」：HD $0.001/秒、Turbo $0.0006/秒。实际结算按生成音频真实时长（秒）计算，因此实际语速与原换算假设的差异会由时长体现；`unit_seconds` 可按需调整。
+
+**验证（生产 API + 本地 Vite）**
+
+- 后端 11 个 PHP 文件语法检查通过；迁移在生产执行成功；提交 `8b2e4f9`（计费并入模型字段与按秒结算）等已推送。
+- 生产 API 专项测试 **15 / 15 通过**：对话 / 生图 / TTS 价格字段及开关落库回读；独立 `/admin/model-prices` 返回 404；`/media/options` 中图片 / TTS 可选模型完整且 `image_configured` / `tts_configured` 均为 true；临时用户在预授权测试金币下真实完成对话、生图、TTS 调用并成功结算——对话审计快照 `input_price_usd=0.15 / output_price_usd=0.60 / cache_read_price_usd=0.015`，生图 `unit_price_usd=0.0035 / unit_label=image / unit_count=1`，TTS `unit_price_usd=0.01 / unit_seconds=10 / unit_label=second`，实际音频约 0.756 秒按秒折算并结算。临时会话 / 角色 / 用户已清理。
+- 浏览器管理台测试 **10 / 10 通过、控制台 0 未捕获错误**：菜单无独立「模型计费」；对话模型列表及编辑表单展示并回填 $0.15 / $0.6 / $0.015 与计费开启；生图模型列表 / 表单展示并回填 $0.0035 / 张；TTS 模型列表 / 表单展示并回填每 10 秒 $0.01（Turbo $0.006），保存后生产连接字段与结算同步保持不变；旧 `/admin/sillytavern-tool/model-prices` 不再渲染模型计费板块。
+- 前端 `npm run build` 通过；前端提交 `9944f2e` 已推送。截图为本机验证产物：`admin-model-pricing-chat.png`、`admin-model-pricing-chat-form.png`、`admin-model-pricing-image.png`、`admin-model-pricing-tts.png`、`admin-model-pricing-tts-form.png`（位于测试工作目录，未纳入版本库）。
+
 ## 5. 角色创建与权限边界
 
 - 所有登录用户都可以创建角色卡；普通用户创建强制进入 `draft`、`source=created`，且不能通过 `PUT /characters/{id}` 的 `status` / `source` 字段绕过发布校验。
@@ -325,7 +355,7 @@
 ## 7. 已知边界 / 后续建议
 
 1. **USDT 收款地址由管理员配置**：当前生产没有启用渠道，必须填写真实可用的 TRON 收款地址并启用后，用户端才会出现 USDT 支付；不要填写测试地址。建议配置 TronGrid API Key 降低公共节点 429 概率（即便 429 也会自动降级到 Tronscan）。
-2. **AI 生图 / TTS 尚未扣费或限流**：`GenerationController` 当前直接调用上游并入库，不扣钻石 / 金币，也没有每日限额；`generate` 的同步超时已放宽（图片 240s / 语音 90s），但若上游额度不足（例如本次生图与 TTS 遇到的 2056 用量上限）会返回明确错误。**当前生产上游 MiniMax Token Plan 用量已满，需升级 / 补充额度后生图与语音才能成功生成。**
+2. **AI 生图 / TTS 已接入按量计费**：生图按张、TTS 按实际音频秒数预授权并结算（2026-12-21 起，见 4.7）；上游额度不足或调用失败会释放预授权并返回可读错误，暂无每日调用次数上限。TTS 上游官方按字符计费，平台按秒价换算是近似口径，语速 / 语言差异或上游调价后可在模型管理表单直接调整价格。
 3. **任务表缺少发布类任务**：`publish_card` 动作已接线，但生产任务表当前没有该类型的任务记录；需要在后台新增才会出现进度。若新增 `invite` / `telegram` 等任务，也需确认目标值配置合理。
 4. **预设 / 世界书运营配置**：生产预设均私密非默认、世界书为 0，普通用户预设 / 长期记忆下拉为空是权限和数据的正确表现，不是界面没接；建议管理员发布一份公开预设或设置默认预设、创建公开世界书后体验完整设置项。
 5. **未纳入本次变更的已知次要项**：角色列表接口尚未返回 paginator 的 `total/last_page` 元信息（当前前端按每页数量判断是否还有下一页，末页刚好整页时会多确认一次空页；搜索“找到 N 个角色”为已加载数量，随滚动递增）、收藏列表页面、会员升级的等值统计字段（`total_spent` 等尚未由 UserResource 返回真实聚合）、图片/语音的历史记录页 “History” 仍是计数提示、提现 / 兑换码仍是未开放提示。这些不影响本次主链路闭环，但建议后续迭代。
