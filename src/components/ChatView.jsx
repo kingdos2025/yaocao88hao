@@ -594,7 +594,7 @@ export default function ChatView({ char, onBack }) {
 
         {/* 创作者备注（没有备注时回退角色简介） */}
         {notesText ? (
-          <section className="chat-notes">
+          <section className={`chat-notes${notesOpen ? ' is-open' : ''}`}>
             <div className="chat-notes-head">
               <span className="chat-notes-avatar">{(char.creator || '创').slice(0, 1)}</span>
               <b>{char.creator || '创作者'}</b>

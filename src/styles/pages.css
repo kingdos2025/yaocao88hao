@@ -1643,13 +1643,22 @@
 }
 
 .chat-notes {
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
+  min-height: 0;
   padding: 10px 16px;
   border-bottom: 1px solid var(--app-divider);
   background: rgba(20, 18, 36, 0.6);
 }
+.chat-notes.is-open {
+  flex-shrink: 1;
+  max-height: min(46dvh, max(180px, calc(100dvh - 260px)));
+  overflow: hidden;
+}
 .chat-notes-head {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
   font-size: 12px;
@@ -1678,6 +1687,15 @@
   line-height: 1.65;
   white-space: pre-wrap;
 }
+.chat-notes.is-open .chat-notes-desc {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 4px;
+}
 .chat-notes-desc.is-clamped {
   display: -webkit-box;
   overflow: hidden;
@@ -1685,6 +1703,8 @@
   -webkit-line-clamp: 3;
 }
 .chat-notes-toggle {
+  flex-shrink: 0;
+  align-self: flex-start;
   color: var(--app-primary-light);
   font-size: 12px;
   font-weight: 500;
