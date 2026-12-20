@@ -8,10 +8,12 @@ import {
   RefreshCw,
   Volume2,
   X,
+  ZoomIn,
 } from 'lucide-react'
 import { resolveApiAsset } from '../config'
 import { useMessageCreation } from '../api/hooks'
 import { toast } from './kit'
+import ImagePreviewModal from './ImagePreviewModal'
 
 const TARGET_LANGUAGES = [
   { value: '', label: '自动识别' },
@@ -73,6 +75,7 @@ export default function MessageActions({
   const [copied, setCopied] = useState(false)
   const [targetLang, setTargetLang] = useState('')
   const [playTick, setPlayTick] = useState(0)
+  const [imagePreviewOpen, setImagePreviewOpen] = useState(false)
   const inFlight = useRef({})
   const audioRef = useRef(null)
   const autoPlayRef = useRef(false)
@@ -150,6 +153,7 @@ export default function MessageActions({
 
   const closePanel = (type) => {
     if (type === 'voice') audioRef.current?.pause()
+    if (type === 'image') setImagePreviewOpen(false)
     setDismissed((prev) => ({ ...prev, [type]: true }))
   }
 
@@ -405,12 +409,23 @@ export default function MessageActions({
           ) : null}
           {image && imageUrl ? (
             <figure className="msg-creation-image">
-              <img
-                src={imageUrl}
-                alt="根据这条角色回复生成的配图"
-                loading="lazy"
-                style={{ aspectRatio: String(image.result?.aspect_ratio || image.params?.aspect_ratio || '1:1').replace(':', ' / ') }}
-              />
+              <button
+                type="button"
+                className="msg-creation-image-btn"
+                onClick={() => setImagePreviewOpen(true)}
+                aria-label="放大预览生成图片"
+                title="点击放大预览"
+              >
+                <img
+                  src={imageUrl}
+                  alt="根据这条角色回复生成的配图"
+                  loading="lazy"
+                  style={{ aspectRatio: String(image.result?.aspect_ratio || image.params?.aspect_ratio || '1:1').replace(':', ' / ') }}
+                />
+                <span className="msg-image-zoom-hint">
+                  <ZoomIn size={12} /> 放大预览
+                </span>
+              </button>
               <figcaption>
                 <span>{image.model} · {image.result?.aspect_ratio || image.params?.aspect_ratio || '1:1'}</span>
                 <small>{image.params?.prompt || image.result?.prompt || ''}</small>
@@ -504,6 +519,16 @@ export default function MessageActions({
           ) : null}
         </section>
       ) : null}
+
+      <ImagePreviewModal
+        open={imagePreviewOpen && Boolean(image && imageUrl)}
+        src={imageUrl}
+        alt="根据这条角色回复生成的配图"
+        title="生成图片"
+        meta={`${image?.model || 'AI 绘图'} · ${image?.result?.aspect_ratio || image?.params?.aspect_ratio || '1:1'}`}
+        caption={image?.params?.prompt || image?.result?.prompt || '根据这条角色回复生成的配图'}
+        onClose={() => setImagePreviewOpen(false)}
+      />
     </div>
   )
 }

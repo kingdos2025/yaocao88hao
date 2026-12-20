@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowDownUp,
@@ -9,10 +9,10 @@ import {
   RefreshCw,
   Sparkles,
   Volume2,
-  X,
 } from 'lucide-react'
 import { navigate } from '../../router'
 import { PageHeader, PillTabs } from '../../components/kit'
+import ImagePreviewModal from '../../components/ImagePreviewModal'
 import { achievementsApi } from '../../api/endpoints'
 import { mapAchievement } from '../../api/mappers'
 
@@ -231,15 +231,6 @@ export function AchievementsPage() {
     return result
   }, [items, type, ascending])
 
-  useEffect(() => {
-    if (!preview) return undefined
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') setPreview(null)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [preview])
-
   const emptyForFilter = items.length > 0 && groups.length === 0
 
   return (
@@ -354,37 +345,16 @@ export function AchievementsPage() {
         </div>
       ) : null}
 
-      {preview ? (
-        <div
-          className="ach-lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label="图片预览"
-          onClick={() => setPreview(null)}
-        >
-          <div className="ach-lightbox-card" onClick={(event) => event.stopPropagation()}>
-            <button
-              type="button"
-              className="ach-lightbox-close"
-              onClick={() => setPreview(null)}
-              aria-label="关闭图片预览"
-            >
-              <X size={18} />
-            </button>
-            <img src={preview.imageUrl} alt={`生成图片：${preview.sourceText.slice(0, 80)}`} />
-            <div className="ach-lightbox-foot">
-              <p>{preview.sourceText || preview.result?.prompt || 'AI 生成图片'}</p>
-              <div>
-                <span>
-                  {preview.characterName || 'AI 创作'} · {preview.model || 'AI 绘图'}
-                  {preview.aspectRatio ? ` · ${preview.aspectRatio}` : ''}
-                </span>
-                <ChatLink item={preview} />
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <ImagePreviewModal
+        open={Boolean(preview)}
+        src={preview?.imageUrl || ''}
+        alt={`生成图片：${preview?.sourceText?.slice(0, 80) || ''}`}
+        title={preview?.characterName || 'AI 创作'}
+        meta={`${preview?.model || 'AI 绘图'}${preview?.aspectRatio ? ` · ${preview.aspectRatio}` : ''}`}
+        caption={preview?.sourceText || preview?.result?.prompt || 'AI 生成图片'}
+        footer={preview ? <ChatLink item={preview} /> : null}
+        onClose={() => setPreview(null)}
+      />
     </div>
   )
 }
