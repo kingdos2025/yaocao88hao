@@ -37,7 +37,11 @@ const countWorldBookEntries = (books = []) =>
     0,
   )
 
-const summarizeConnections = (list) => {
+const summarizeConnections = (list, total) => {
+  const knownTotal = total ?? list.length
+  if (knownTotal > list.length) {
+    return { value: knownTotal, meta: `已加载前 ${list.length} 个，共 ${knownTotal} 个` }
+  }
   const active = list.filter((item) => item.status === 'active')
   const errors = list.filter((item) => item.status === 'error').length
   const primary = active[0]
@@ -58,7 +62,11 @@ const CORE_CARDS = [
     tone: 'rose',
     unit: '张',
     description: 'Chara Card V3 · 角色设定、发布与导入',
-    summary: (list) => {
+    summary: (list, total) => {
+      const knownTotal = total ?? list.length
+      if (knownTotal > list.length) {
+        return { value: knownTotal, meta: `已加载前 ${list.length} 张，共 ${knownTotal} 张` }
+      }
       const published = list.filter((item) => item.status === 'published').length
       const draft = list.filter((item) => item.status === 'draft').length
       return { value: list.length, meta: `已发布 ${published} 张 · 草稿 ${draft} 张` }
@@ -71,7 +79,11 @@ const CORE_CARDS = [
     tone: 'amber',
     unit: '本',
     description: 'World Info · 关键词条目、常驻注入与深度',
-    summary: (list) => {
+    summary: (list, total) => {
+      const knownTotal = total ?? list.length
+      if (knownTotal > list.length) {
+        return { value: knownTotal, meta: `已加载前 ${list.length} 本，共 ${knownTotal} 本` }
+      }
       const entries = countWorldBookEntries(list)
       const publicBooks = list.filter((item) => item.is_public).length
       return {
@@ -88,7 +100,11 @@ const CORE_CARDS = [
     tone: 'violet',
     unit: '个',
     description: '生成参数、提示词编排与默认预设',
-    summary: (list) => {
+    summary: (list, total) => {
+      const knownTotal = total ?? list.length
+      if (knownTotal > list.length) {
+        return { value: knownTotal, meta: `已加载前 ${list.length} 个，共 ${knownTotal} 个` }
+      }
       const defaults = list.filter((item) => item.is_default).length
       const publicPresets = list.filter((item) => item.is_public).length
       const defaultPreset = list.find((item) => item.is_default)
@@ -134,42 +150,55 @@ const SECONDARY_MODULES = [
     icon: MessageSquareText,
     tone: 'cyan',
     desc: 'System / User / 续写模板',
-    meta: (list) => `${list.filter((item) => item.is_active).length} 个启用 · 共 ${list.length} 个`,
+    meta: (list, total) =>
+      total !== undefined && total > list.length
+        ? `共 ${total} 个`
+        : `${list.filter((item) => item.is_active).length} 个启用 · 共 ${list.length} 个`,
   },
   {
     key: 'plugins',
     icon: Puzzle,
     tone: 'green',
     desc: '扩展目录与启用状态',
-    meta: (list) => `${list.filter((item) => item.enabled).length} 个启用 · 共 ${list.length} 个`,
+    meta: (list, total) =>
+      total !== undefined && total > list.length
+        ? `共 ${total} 个`
+        : `${list.filter((item) => item.enabled).length} 个启用 · 共 ${list.length} 个`,
   },
   {
     key: 'tags',
     icon: Tags,
     tone: 'blue',
     desc: '角色 / 世界书 / 通用标签',
-    meta: (list) => `共 ${list.length} 个标签`,
+    meta: (list, total) => `共 ${total ?? list.length} 个标签`,
   },
   {
     key: 'tasks',
     icon: ListChecks,
     tone: 'amber',
     desc: '周期任务、触发方式与奖励',
-    meta: (list) => `${list.filter((item) => item.is_active).length} 个进行中 · 共 ${list.length} 个`,
+    meta: (list, total) =>
+      total !== undefined && total > list.length
+        ? `共 ${total} 个`
+        : `${list.filter((item) => item.is_active).length} 个进行中 · 共 ${list.length} 个`,
   },
   {
     key: 'payments',
     icon: CreditCard,
     tone: 'green',
     desc: 'Stripe / 支付宝 / 微信等渠道',
-    meta: (list) => `${list.filter((item) => item.enabled).length} 个启用 · 共 ${list.length} 个`,
+    meta: (list, total) =>
+      total !== undefined && total > list.length
+        ? `共 ${total} 个`
+        : `${list.filter((item) => item.enabled).length} 个启用 · 共 ${list.length} 个`,
   },
   {
     key: 'users',
     icon: Users,
     tone: 'violet',
     desc: '账号角色、状态、等级与钱包余额',
-    meta: (list) => {
+    meta: (list, total) => {
+      if (total !== undefined && total > list.length) return `共 ${total} 位用户`
       const admins = list.filter((item) => item.role === 'admin' || item.role === 'super_admin').length
       return `${list.length} 位用户 · ${admins} 位管理员`
     },
@@ -186,7 +215,7 @@ const SECONDARY_MODULES = [
     icon: ScrollText,
     tone: 'neutral',
     desc: '管理员操作留痕与数据摘要',
-    meta: (list) => `${list.length} 条审计记录`,
+    meta: (list, total) => `${total ?? list.length} 条审计记录`,
   },
 ]
 
@@ -294,7 +323,7 @@ function buildConfigChecks(lists) {
 /* 总览页面                                                            */
 /* ------------------------------------------------------------------ */
 
-export default function Dashboard({ lists = {}, states = {}, onNavigate, onRetry, user }) {
+export default function Dashboard({ lists = {}, counts = {}, states = {}, onNavigate, onRetry, user }) {
   const failedKeys = Object.keys(states).filter((key) => states[key]?.error)
   const checks = buildConfigChecks(lists)
   const readyChecks = checks.filter((item) => item.ok).length
@@ -304,6 +333,7 @@ export default function Dashboard({ lists = {}, states = {}, onNavigate, onRetry
   const safeCount = (key) => {
     const state = states[key]
     if (state?.error) return null
+    if (counts[key] !== undefined) return counts[key]
     if (state?.isLoading && !lists[key]?.length) return null
     return (lists[key] || []).length
   }
@@ -354,7 +384,7 @@ export default function Dashboard({ lists = {}, states = {}, onNavigate, onRetry
             const state = states[card.key]
             const loading = Boolean(state?.isLoading && list.length === 0)
             const failed = Boolean(state?.error)
-            const summary = card.summary(list)
+            const summary = card.summary(list, counts[card.key])
             const Icon = card.icon
             return (
               <button
@@ -463,6 +493,7 @@ export default function Dashboard({ lists = {}, states = {}, onNavigate, onRetry
               {SECONDARY_MODULES.map((module) => {
                 const meta = ADMIN_SECTION_MAP[module.key]
                 const list = module.key === 'audit' ? lists.audits || [] : lists[module.key] || []
+                const count = module.key === 'audit' ? counts.audits : counts[module.key]
                 const state = states[module.key === 'audit' ? 'audits' : module.key]
                 const failed = Boolean(state?.error)
                 const loading = Boolean(state?.isLoading && list.length === 0)
@@ -483,7 +514,7 @@ export default function Dashboard({ lists = {}, states = {}, onNavigate, onRetry
                     </span>
                     <span className="adm-module-side">
                       <em className={failed ? 'is-error' : ''}>
-                        {failed ? '加载失败' : loading ? '读取中…' : module.meta(list)}
+                        {failed ? '加载失败' : loading ? '读取中…' : module.meta(list, count)}
                       </em>
                       <ChevronRight size={15} />
                     </span>

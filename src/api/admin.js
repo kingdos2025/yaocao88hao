@@ -24,6 +24,7 @@ export const ADMIN_ENDPOINTS = {
     listParams: { model_type: 'tts' },
     createDefaults: { model_type: 'tts' },
   },
+  'billing-records': { list: '/admin/billing-records', crud: null },
   presets: { list: '/admin/presets', crud: '/admin/presets' },
   prompts: { list: '/admin/prompts', crud: '/admin/prompts' },
   plugins: { list: '/admin/plugins', crud: '/admin/plugins' },
@@ -105,6 +106,12 @@ export const adminApi = {
     get('/admin/wallet-transactions', { query: { per_page: 100, ...params } }).then(itemsOf),
   adjustWallet: (payload) => post('/wallet/adjust', payload),
   reverseWalletTransaction: (id) => post(`/admin/wallet-transactions/${id}/reverse`, {}),
+
+  /* ---- 对话管理（含软删除回收站，彻底删除会物理清除会话与消息） ---- */
+  adminChats: (params = {}) =>
+    get('/admin/chats', { query: { per_page: 20, ...params } }),
+  adminChat: (id) => get(`/admin/chats/${id}`),
+  forceDeleteChat: (id) => del(`/admin/chats/${id}`),
 }
 
 export default adminApi

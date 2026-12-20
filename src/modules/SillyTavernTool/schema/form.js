@@ -73,8 +73,15 @@ export function buildPayload(fields, values, mode = 'create') {
         else payload[field.name] = null
       } else {
         const num = Number(raw)
-        if (!Number.isFinite(num)) errors[field.name] = '请输入有效的数字'
-        else payload[field.name] = num
+        if (!Number.isFinite(num)) {
+          errors[field.name] = '请输入有效的数字'
+        } else if (field.min !== undefined && num < Number(field.min)) {
+          errors[field.name] = `不能小于 ${field.min}`
+        } else if (field.max !== undefined && num > Number(field.max)) {
+          errors[field.name] = `不能大于 ${field.max}`
+        } else {
+          payload[field.name] = num
+        }
       }
       continue
     }

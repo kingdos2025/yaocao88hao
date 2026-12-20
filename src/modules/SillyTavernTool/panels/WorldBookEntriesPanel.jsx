@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useDeferredValue, useEffect, useState } from 'react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -18,6 +18,8 @@ import { toast } from '../../../components/kit'
 import { adminApi as sttApi } from '../../../api/admin'
 import { queryKeys } from '../../../api/queryKeys'
 import FormModal, { ConfirmDialog } from '../components/FormModal'
+import PaginationBar from '../components/PaginationBar'
+import { pagedAdminApi } from '../apiPaged'
 import { exportWorldBook } from '../io'
 import { WORLD_BOOK_ENTRY_FIELDS, fmtDateTime, optionLabel, toneFor } from '../schema'
 
@@ -39,22 +41,39 @@ function Pill({ tone = 'neutral', children }) {
 export default function WorldBookEntriesPanel({ book, onBack }) {
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
+  const deferredSearch = useDeferredValue(search)
+  const [page, setPage] = useState(1)
+  const perPage = 50
+  const [exporting, setExporting] = useState(false)
   const [editor, setEditor] = useState(null)
   const [pendingDelete, setPendingDelete] = useState(null)
   const [deleting, setDeleting] = useState(false)
 
+  const params = {
+    page,
+    per_page: perPage,
+    ...(deferredSearch.trim() ? { search: deferredSearch.trim() } : {}),
+  }
   const entriesQuery = useQuery({
-    queryKey: queryKeys.admin.worldBookEntries(book.id),
-    queryFn: () => sttApi.worldBookEntries(book.id),
+    queryKey: ['admin', 'worldbook-entries', String(book.id), 'page', params],
+    queryFn: () => pagedAdminApi.worldBookEntriesPage(book.id, params),
+    placeholderData: keepPreviousData,
     staleTime: 10_000,
   })
 
-  const entries = Array.isArray(entriesQuery.data) ? entriesQuery.data : []
-  const filtered = useMemo(() => {
-    const keyword = search.trim().toLowerCase()
-    if (!keyword) return entries
-    return entries.filter((entry) => JSON.stringify(entry).toLowerCase().includes(keyword))
-  }, [entries, search])
+  const entries = Array.isArray(entriesQuery.data?.items) ? entriesQuery.data.items : []
+  const total = Number(entriesQuery.data?.total ?? 0)
+  const lastPage = Math.max(1, Number(entriesQuery.data?.lastPage ?? 1))
+
+  useEffect(() => {
+    setPage(1)
+  }, [book.id, deferredSearch])
+
+  useEffect(() => {
+    if (!entriesQuery.isFetching && entriesQuery.data && page > lastPage) {
+      setPage(lastPage)
+    }
+  }, [page, lastPage, entriesQuery.isFetching, entriesQuery.data])
 
   const invalidate = async () => {
     await Promise.all([
@@ -78,9 +97,18 @@ export default function WorldBookEntriesPanel({ book, onBack }) {
     }
   }
 
-  const handleExport = () => {
-    const result = exportWorldBook(book, entries)
-    toast(`已导出 ${result.filename}（${result.entries} 条条目）`)
+  const handleExport = async () => {
+    if (exporting) return
+    setExporting(true)
+    try {
+      const allEntries = await pagedAdminApi.worldBookEntriesAll(book.id)
+      const result = exportWorldBook(book, allEntries)
+      toast(`已导出 ${result.filename}（${result.entries} 条条目）`)
+    } catch (err) {
+      toast(err?.message || '导出失败，请稍后重试')
+    } finally {
+      setExporting(false)
+    }
   }
 
   return (
@@ -98,7 +126,7 @@ export default function WorldBookEntriesPanel({ book, onBack }) {
             <div className="stt-panel-title-text">
               <h2 className="stt-panel-title">
                 {book.name}
-                <span className="stt-count-chip">{entries.length} 条</span>
+                <span className="stt-count-chip">{total} 条</span>
               </h2>
               <div className="stt-book-meta">
                 <Pill tone={toneFor(book.status)}>{optionLabel(STATUS_OPTIONS, book.status)}</Pill>
@@ -119,9 +147,10 @@ export default function WorldBookEntriesPanel({ book, onBack }) {
             className="btn btn-ghost btn-sm"
             title="导出为 SillyTavern 世界书 JSON"
             onClick={handleExport}
+            disabled={exporting}
           >
             <Download size={14} />
-            导出
+            {exporting ? '导出中…' : '导出'}
           </button>
           <button
             type="button"
@@ -151,7 +180,10 @@ export default function WorldBookEntriesPanel({ book, onBack }) {
           <Search size={15} />
           <input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
             placeholder="搜索备注、关键词或内容…"
             aria-label="搜索世界书条目"
           />
@@ -160,15 +192,16 @@ export default function WorldBookEntriesPanel({ book, onBack }) {
               type="button"
               className="stt-search-clear"
               aria-label="清空搜索"
-              onClick={() => setSearch('')}
+              onClick={() => {
+                setSearch('')
+                setPage(1)
+              }}
             >
               <X size={14} />
             </button>
           ) : null}
         </div>
-        <span className="stt-count">
-          {search.trim() ? `${filtered.length} / ${entries.length} 条` : `${entries.length} 条`}
-        </span>
+        <span className="stt-count">{search.trim() ? `${total} 条匹配` : `${total} 条`}</span>
       </div>
 
       {entriesQuery.error ? (
@@ -190,7 +223,7 @@ export default function WorldBookEntriesPanel({ book, onBack }) {
           <Loader2 size={20} className="stt-spin" />
           <span>正在读取条目…</span>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : entries.length === 0 ? (
         <div className="stt-empty">
           <span className="stt-empty-icon">
             <Inbox size={26} strokeWidth={1.5} />
@@ -204,7 +237,14 @@ export default function WorldBookEntriesPanel({ book, onBack }) {
               : '新增关键词条目，让世界书在对话中按需注入。'}
           </p>
           {search.trim() ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSearch('')}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setSearch('')
+                setPage(1)
+              }}
+            >
               清空搜索
             </button>
           ) : (
@@ -219,7 +259,8 @@ export default function WorldBookEntriesPanel({ book, onBack }) {
           )}
         </div>
       ) : (
-        <div className="stt-table-wrap">
+        <>
+          <div className="stt-table-wrap">
           <table className="stt-table stt-entry-table">
             <thead>
               <tr>
@@ -234,7 +275,7 @@ export default function WorldBookEntriesPanel({ book, onBack }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((entry) => {
+              {entries.map((entry) => {
                 const keys = Array.isArray(entry.keys) ? entry.keys.filter(Boolean) : []
                 const secondary = Array.isArray(entry.keysecondary)
                   ? entry.keysecondary.filter(Boolean)
@@ -319,7 +360,16 @@ export default function WorldBookEntriesPanel({ book, onBack }) {
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+          <PaginationBar
+            page={page}
+            lastPage={lastPage}
+            total={total}
+            perPage={perPage}
+            isFetching={entriesQuery.isFetching}
+            onPageChange={setPage}
+          />
+        </>
       )}
 
       {editor ? (

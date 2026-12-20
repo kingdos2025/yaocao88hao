@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -19,6 +19,8 @@ import { toast } from '../../../components/kit'
 import { adminApi as sttApi } from '../../../api/admin'
 import { invalidateAdmin, queryKeys } from '../../../api/queryKeys'
 import FormModal, { ConfirmDialog } from '../components/FormModal'
+import PaginationBar from '../components/PaginationBar'
+import { pagedAdminApi } from '../apiPaged'
 import {
   ROLES,
   USER_STATUS,
@@ -42,6 +44,9 @@ const typeLabel = (type) => optionLabel(WALLET_TYPES, type)
 export default function UserWalletPanel({ user, users = [], onBack }) {
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
+  const deferredSearch = useDeferredValue(search)
+  const [page, setPage] = useState(1)
+  const perPage = 50
   const [typeFilter, setTypeFilter] = useState('')
   const [assetFilter, setAssetFilter] = useState('')
   const [reasonFilter, setReasonFilter] = useState('')
@@ -49,13 +54,33 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
   const [pendingReverse, setPendingReverse] = useState(null)
   const [reversing, setReversing] = useState(false)
 
+  const params = {
+    user_id: user.id,
+    page,
+    per_page: perPage,
+    ...(deferredSearch.trim() ? { search: deferredSearch.trim() } : {}),
+    ...(typeFilter ? { type: typeFilter } : {}),
+    ...(assetFilter ? { asset: assetFilter } : {}),
+    ...(reasonFilter ? { reason: reasonFilter } : {}),
+  }
   const txQuery = useQuery({
-    queryKey: queryKeys.admin.walletTransactions(user.id),
-    queryFn: () => sttApi.walletTransactions({ user_id: user.id, per_page: 100 }),
+    queryKey: ['admin', 'wallet-transactions', String(user.id), 'page', params],
+    queryFn: () => pagedAdminApi.walletTransactionsPage(params),
+    placeholderData: keepPreviousData,
     staleTime: 10_000,
   })
 
-  const records = Array.isArray(txQuery.data) ? txQuery.data : []
+  const records = Array.isArray(txQuery.data?.items) ? txQuery.data.items : []
+  const total = Number(txQuery.data?.total ?? 0)
+  const lastPage = Math.max(1, Number(txQuery.data?.lastPage ?? 1))
+
+  useEffect(() => {
+    setPage(1)
+  }, [user.id, deferredSearch, typeFilter, assetFilter, reasonFilter])
+
+  useEffect(() => {
+    if (!txQuery.isFetching && txQuery.data && page > lastPage) setPage(lastPage)
+  }, [page, lastPage, txQuery.isFetching, txQuery.data])
   const diamonds = Number(user.wallet?.diamonds ?? user.diamonds ?? 0)
   const coins = Number(user.wallet?.coins ?? user.coins ?? 0)
 
@@ -83,33 +108,6 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
     search.trim() || typeFilter || assetFilter || reasonFilter,
   )
 
-  const filtered = useMemo(() => {
-    const keyword = search.trim().toLowerCase()
-    return records.filter((record) => {
-      if (typeFilter && record.type !== typeFilter) return false
-      if (assetFilter && record.asset !== assetFilter) return false
-      if (reasonFilter && record.reason !== reasonFilter) return false
-      if (!keyword) return true
-      const creator = userMap.get(String(record.created_by))
-      const haystack = [
-        record.description,
-        record.reference_type,
-        record.reference_id,
-        record.reason,
-        record.asset,
-        record.type,
-        record.amount,
-        record.balance_after,
-        creator?.name,
-        creator?.email,
-      ]
-        .filter((value) => value !== null && value !== undefined && value !== '')
-        .join(' ')
-        .toLowerCase()
-      return haystack.includes(keyword)
-    })
-  }, [records, search, typeFilter, assetFilter, reasonFilter, userMap])
-
   const invalidate = () => invalidateAdmin(queryClient)
 
   const clearFilters = () => {
@@ -117,6 +115,7 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
     setTypeFilter('')
     setAssetFilter('')
     setReasonFilter('')
+    setPage(1)
   }
 
   const operatorName = (record) => {
@@ -152,9 +151,9 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
 
   const handleAdjust = async (payload) => {
     const amount = Number(payload.amount)
-    if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0) {
-      const error = new Error('请输入大于 0 的整数数量')
-      error.errors = { amount: '请输入大于 0 的整数数量' }
+    if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0 || amount % 100 !== 0) {
+      const error = new Error('请输入 100 的正整数倍数量')
+      error.errors = { amount: '资产最小单位为 100，请输入 100 的正整数倍' }
       throw error
     }
     const balance = payload.asset === 'coins' ? coins : diamonds
@@ -193,7 +192,7 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
             <div className="stt-panel-title-text">
               <h2 className="stt-panel-title">
                 {user.name || `用户 #${user.id}`}
-                <span className="stt-count-chip">{records.length}</span>
+                <span className="stt-count-chip">{total}</span>
               </h2>
               <div className="stt-book-meta">
                 <Pill tone={toneFor(user.role)}>{optionLabel(ROLES, user.role)}</Pill>
@@ -264,7 +263,10 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
           <Search size={15} />
           <input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
             placeholder="搜索说明、关联对象、操作人…"
             aria-label="搜索钱包流水"
           />
@@ -273,7 +275,10 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
               type="button"
               className="stt-search-clear"
               aria-label="清空搜索"
-              onClick={() => setSearch('')}
+              onClick={() => {
+                setSearch('')
+                setPage(1)
+              }}
             >
               <X size={14} />
             </button>
@@ -283,7 +288,10 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
           <select
             className="stt-input stt-select stt-wallet-filter"
             value={typeFilter}
-            onChange={(event) => setTypeFilter(event.target.value)}
+            onChange={(event) => {
+              setTypeFilter(event.target.value)
+              setPage(1)
+            }}
             aria-label="按收支类型筛选"
           >
             <option value="">全部收支</option>
@@ -296,7 +304,10 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
           <select
             className="stt-input stt-select stt-wallet-filter"
             value={assetFilter}
-            onChange={(event) => setAssetFilter(event.target.value)}
+            onChange={(event) => {
+              setAssetFilter(event.target.value)
+              setPage(1)
+            }}
             aria-label="按资产类型筛选"
           >
             <option value="">全部资产</option>
@@ -309,7 +320,10 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
           <select
             className="stt-input stt-select stt-wallet-filter"
             value={reasonFilter}
-            onChange={(event) => setReasonFilter(event.target.value)}
+            onChange={(event) => {
+              setReasonFilter(event.target.value)
+              setPage(1)
+            }}
             aria-label="按原因筛选"
           >
             <option value="">全部原因</option>
@@ -320,9 +334,7 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
             ))}
           </select>
         </div>
-        <span className="stt-count">
-          {filtersActive ? `${filtered.length} / ${records.length} 条` : `${records.length} 条`}
-        </span>
+        <span className="stt-count">{filtersActive ? `${total} 条匹配` : `${total} 条`}</span>
       </div>
 
       {txQuery.error ? (
@@ -340,7 +352,7 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
           <Loader2 size={20} className="stt-spin" />
           <span>正在读取钱包流水…</span>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : records.length === 0 ? (
         <div className="stt-empty">
           <span className="stt-empty-icon">
             <Inbox size={26} strokeWidth={1.5} />
@@ -369,7 +381,8 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
           )}
         </div>
       ) : (
-        <div className="stt-table-wrap">
+        <>
+          <div className="stt-table-wrap">
           <table className="stt-table stt-wallet-table">
             <thead>
               <tr>
@@ -386,7 +399,7 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((record) => {
+              {records.map((record) => {
                 const isReversal = record.reference_type === 'wallet_reversal'
                 const isManual = record.reference_type === 'admin'
                 const isReversed = isManual && reversedIds.has(String(record.id))
@@ -457,7 +470,16 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+          <PaginationBar
+            page={page}
+            lastPage={lastPage}
+            total={total}
+            perPage={perPage}
+            isFetching={txQuery.isFetching}
+            onPageChange={setPage}
+          />
+        </>
       )}
 
       {adjustOpen ? (

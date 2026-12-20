@@ -6,6 +6,7 @@ import {
   ListChecks,
   MessageSquareText,
   Puzzle,
+  ReceiptText,
   SlidersHorizontal,
   Tags,
   Users,
@@ -13,7 +14,10 @@ import {
 } from 'lucide-react'
 import { image, json, number, relation, select, text, textarea, toggle } from './fields'
 import {
+  BILLING_PURPOSES,
+  BILLING_STATUSES,
   BOOK_STATUS,
+  CHARACTER_GRADES,
   CHARACTER_STATUS,
   CHARACTER_VISIBILITY,
   CONNECTION_STATUS,
@@ -131,7 +135,7 @@ export const RESOURCES = {
         min: 0,
         step: 0.000001,
         placeholder: '例如 0.60',
-        help: '每百万输出 token 向用户收取的 USD；直接填最终收费价，不另乘倍率。启用计费且连接启用时必填。',
+        help: '每百万输出 token 向用户收取的 USD；直接填最终收费价。',
       }),
       number('cache_read_price', '缓存命中收费价（USD / 1M tokens）', {
         min: 0,
@@ -229,6 +233,57 @@ export const RESOURCES = {
     ],
     formHint: '语音合成与聊天朗读优先使用已启用且优先级最高的 TTS模型连接；没有启用连接时回退服务端 MINIMAX_API_KEY。按实际生成音频时长折合计费秒数（例如每 10 秒收 $0.01，按实际秒数折算扣点）。',
   }),
+
+  'billing-records': {
+    key: 'billing-records',
+    label: '计费记录',
+    singular: '计费记录',
+    icon: ReceiptText,
+    description: 'AI 调用的预授权与结算审计：用量来源、扣款金币 / 钻石、实收金额与异常。',
+    canCreate: false,
+    canEdit: false,
+    canDelete: false,
+    fields: [],
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'model', label: '模型 / 用户', primary: true, sub: 'user.email' },
+      { key: 'purpose', label: '用途', badge: true, options: BILLING_PURPOSES },
+      { key: 'status', label: '状态', badge: true, options: BILLING_STATUSES },
+      {
+        key: 'total_tokens',
+        label: '用量',
+        render: (item) => {
+          if (Number(item.total_tokens) > 0) return `${Number(item.total_tokens).toLocaleString('zh-CN')} tokens`
+          if (Number(item.unit_count) > 0) {
+            return `${Number(item.unit_count).toLocaleString('zh-CN')} ${item.unit_label === 'image' ? '张' : item.unit_label === 'second' ? '秒' : '千字符'}`
+          }
+          return item.usage_source === 'estimated' ? '预估' : '—'
+        },
+      },
+      {
+        key: 'rounded_points',
+        label: '扣点 / 实收',
+        render: (item) => {
+          const coins = Number(item.charged_coins || 0)
+          const diamonds = Number(item.charged_diamonds || 0)
+          const parts = []
+          if (coins > 0) parts.push(`${coins.toLocaleString('zh-CN')} 金币`)
+          if (diamonds > 0) parts.push(`${diamonds.toLocaleString('zh-CN')} 钻石`)
+          const detail = item.status === 'held'
+            ? `预授权 ${Number(item.held_coins || 0).toLocaleString('zh-CN')} 金币 + ${Number(item.held_diamonds || 0).toLocaleString('zh-CN')} 钻石`
+            : parts.length ? parts.join(' + ') : '0'
+          return `${Number(item.rounded_points || 0).toLocaleString('zh-CN')} 点 · ${detail} · ${usd(item.revenue_usd, 4)}`
+        },
+      },
+      {
+        key: 'usage_source',
+        label: '用量来源',
+        render: (item) => ({ upstream: '上游真实', estimated: '服务端估算', actual: '实际用量', timeout: '超时中断（输入+500）' }[item.usage_source] || '—'),
+      },
+      { key: 'created_at', label: '时间', date: true },
+    ],
+    formHint: '计费记录只读；每次调用先生成预授权（held），成功按真实用量结算（settled），失败或取消释放冻结（released / failed）。实收金额按扣点 ÷ 10,000 折算 USD。',
+  },
 
   presets: {
     key: 'presets',
@@ -330,6 +385,10 @@ export const RESOURCES = {
     fields: [
       text('name', '角色名', { required: true, placeholder: '角色卡名称' }),
       text('character_version', '角色版本', { placeholder: '1.0' }),
+      select('grade', '卡片评级', CHARACTER_GRADES, {
+        placeholder: '无评级',
+        help: '前端卡片稀有度：无评级 / R / SR / SSR / UR；仅管理员可编辑。',
+      }),
       select('status', '状态', CHARACTER_STATUS, { default: 'draft' }),
       select('visibility', '可见性', CHARACTER_VISIBILITY, { default: 'private' }),
       toggle('nsfw', 'NSFW'),
@@ -344,14 +403,24 @@ export const RESOURCES = {
         placeholder: '上传头像图片，或粘贴图片 URL',
         help: '可选；未设置封面时头像会作为角色卡图片兜底，导入 PNG 角色卡会自动填充。',
       }),
-      textarea('description', '角色描述', { rows: 5 }),
+      textarea('play_guide', '游玩攻略（用户可见）', {
+        rows: 5,
+        help: '展示在用户端角色卡与对话页的「游玩攻略」；不会发送给模型，请勿填写提示词。',
+      }),
+      textarea('description', '角色描述（提示词）', {
+        rows: 5,
+        help: '角色卡提示词字段，仅用于模型组装，不会下发给普通用户端。',
+      }),
       textarea('personality', '性格', { rows: 3 }),
       textarea('scenario', '场景', { rows: 3 }),
       textarea('first_mes', '首条消息', { rows: 5 }),
       textarea('mes_example', '示例对话（<START>）', { rows: 5 }),
       textarea('system_prompt', '角色专属系统提示词', { rows: 5 }),
       textarea('post_history_instructions', '历史后指令', { rows: 4 }),
-      textarea('creator_notes', '创作者备注', { rows: 3 }),
+      textarea('creator_notes', '创作者备注（仅后台与作者可见）', {
+        rows: 3,
+        help: '内部创作备注，不下发给普通用户端；用户可见内容请填写「游玩攻略」。',
+      }),
       json('alternate_greetings', '备用开场白（JSON 字符串数组）', {
         rows: 4,
         placeholder: '[ "备用开场白 1", "备用开场白 2" ]',
@@ -371,12 +440,13 @@ export const RESOURCES = {
         fallbackKey: 'avatar_url',
       },
       { key: 'name', label: '角色名', primary: true, sub: 'character_version' },
+      { key: 'grade', label: '卡片评级', render: (item) => item.grade || '无评级' },
       { key: 'status', label: '状态', badge: true, options: CHARACTER_STATUS },
       { key: 'visibility', label: '可见性', badge: true, options: CHARACTER_VISIBILITY },
       { key: 'tags_raw', label: '标签', list: true },
       { key: 'updated_at', label: '更新时间', date: true },
     ],
-    formHint: '支持直接新增、上传封面 / 头像，也可以通过「导入文件」导入 SillyTavern 角色卡。',
+    formHint: '支持直接新增、上传封面 / 头像、配置卡片评级与游玩攻略，也可以通过「导入文件」导入 SillyTavern 角色卡。',
   },
 
   worldbooks: {
@@ -479,7 +549,7 @@ export const RESOURCES = {
     label: '成长任务',
     singular: '任务',
     icon: ListChecks,
-    description: '任务周期、触发条件、目标值与金币 / 钻石奖励。',
+    description: '任务周期、触发条件、目标值与金币奖励（金币 30 天有效；钻石只能充值）。',
     wideForm: true,
     fields: [
       text('code', '任务编码', { required: true, placeholder: '例如：daily_chat_3' }),
@@ -488,7 +558,7 @@ export const RESOURCES = {
       select('period', '周期', TASK_PERIODS, { default: 'daily' }),
       select('trigger_type', '触发方式', TASK_TRIGGERS, { default: 'manual' }),
       select('reward_asset', '奖励类型', REWARD_ASSETS, { default: 'coins' }),
-      number('reward_amount', '奖励数量', { default: 0 }),
+      number('reward_amount', '奖励金币数量', { default: 0, min: 0, step: 100, help: '必须为 100 的整数倍；金币每次发放独立 30 天有效。' }),
       number('target_value', '目标值', { default: 1 }),
       number('sort_order', '排序', { default: 0 }),
       toggle('vip_only', '仅 VIP 可领'),
@@ -512,7 +582,7 @@ export const RESOURCES = {
       { key: 'is_active', label: '状态', badge: true, boolLabels: ['停用', '启用'] },
       { key: 'vip_only', label: 'VIP', badge: true, boolLabels: ['否', '是'] },
     ],
-    formHint: '任务通过 trigger_type + trigger_config 描述进度来源；保存后立即对任务中心生效。',
+    formHint: '任务通过 trigger_type + trigger_config 描述进度来源；奖励仅支持金币且为 100 的整数倍。金币每次领取生成独立批次，30 天后过期；钻石只能充值获得。',
   },
 
   payments: {

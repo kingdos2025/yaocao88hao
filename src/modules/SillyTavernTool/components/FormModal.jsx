@@ -402,6 +402,8 @@ export default function FormModal({
                       onChange={(event) => setField(field.name, event.target.value)}
                       placeholder={field.placeholder || ''}
                       step={field.type === 'number' ? field.step || 1 : undefined}
+                      min={field.type === 'number' ? field.min : undefined}
+                      max={field.type === 'number' ? field.max : undefined}
                       aria-invalid={Boolean(error)}
                     />
                   )

@@ -38,6 +38,10 @@ export const queryKeys = {
     worldBookEntries: (bookId) => ['admin', 'worldbook-entries', String(bookId)],
     /** 指定用户的钱包流水 */
     walletTransactions: (userId) => ['admin', 'wallet-transactions', String(userId)],
+    /** 管理台对话列表（含筛选 / 分页参数） */
+    chatList: (params = {}) => ['admin', 'chats', params],
+    /** 管理台对话详情 */
+    chatDetail: (id) => ['admin', 'chat', String(id)],
   },
 }
 

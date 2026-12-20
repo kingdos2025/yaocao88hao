@@ -116,8 +116,9 @@ export const WALLET_ADJUST_FIELDS = [
   select('direction', '调整方向', WALLET_DIRECTIONS, { required: true, default: 'credit' }),
   number('amount', '数量', {
     required: true,
-    step: 1,
-    help: '请输入大于 0 的整数；扣减数量不能超过当前可用余额。',
+    step: 100,
+    min: 100,
+    help: '资产最小单位为 100，请输入 100 的正整数倍；扣减数量不能超过当前可用余额。金币发放后 30 天到期。',
   }),
   select('reason', '原因', WALLET_REASONS, { required: true, default: 'admin_adjust' }),
   textarea('description', '说明', {

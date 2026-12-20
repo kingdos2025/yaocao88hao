@@ -7,6 +7,7 @@ import { adminSectionPath, navigate } from '../../router'
 import ErrorBoundary from '../../app/ErrorBoundary'
 import AdminShell from './layout/AdminShell'
 import AuditPanel from './panels/AuditPanel'
+import ChatManagerPanel from './panels/ChatManagerPanel'
 import Dashboard from './panels/Dashboard'
 import NotificationPanel from './panels/NotificationPanel'
 import UserWalletPanel from './panels/UserWalletPanel'
@@ -15,6 +16,8 @@ import FileImportModal from './components/FileImportModal'
 import PresetEditorModal from './components/PresetEditorModal'
 import ResourcePanel from './components/ResourcePanel'
 import { useAdminResources } from './hooks/useAdminResources'
+import { useAdminCounts } from './hooks/useAdminCounts'
+import { pagedAdminApi } from './apiPaged'
 import { exportCharacterCard, exportPreset, exportWorldBook } from './io'
 import { OVERVIEW_KEY, RESOURCES, resourcesForSection } from './schema'
 
@@ -33,6 +36,8 @@ const COUNTED_RESOURCE_KEYS = [
   'payments',
   'users',
   'audits',
+  'chats',
+  'billing-records',
 ]
 
 /**
@@ -46,25 +51,17 @@ const COUNTED_RESOURCE_KEYS = [
  */
 export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
   const queryClient = useQueryClient()
-  const [activeBookId, setActiveBookId] = useState(null)
-  const [activeUserId, setActiveUserId] = useState(null)
+  const [activeBook, setActiveBook] = useState(null)
+  const [activeUser, setActiveUser] = useState(null)
   const [importKind, setImportKind] = useState(null)
 
   const resourceKeys = useMemo(() => resourcesForSection(section), [section])
   const { lists, states, keys, isFetching } = useAdminResources(resourceKeys, {
     enabled: Boolean(user),
   })
-
-  // 侧栏计数：优先使用当前板块订阅的查询，其次读取 TanStack Query 缓存，
-  // 这样从总览切到某个板块后，已加载过的资源数量不会在侧栏里消失。
-  const counts = useMemo(() => {
-    const result = {}
-    for (const key of COUNTED_RESOURCE_KEYS) {
-      const data = states[key] ? states[key].data : queryClient.getQueryData(queryKeys.admin.resource(key))
-      if (Array.isArray(data)) result[key] = data.length
-    }
-    return result
-  }, [keys, lists, states, queryClient])
+  const { counts, isFetching: countsFetching } = useAdminCounts(COUNTED_RESOURCE_KEYS, {
+    enabled: Boolean(user),
+  })
 
   const scrollContentTop = () => {
     window.requestAnimationFrame(() => {
@@ -103,7 +100,7 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
         if (!Array.isArray(books)) books = await adminApi.list('worldbooks')
         const book = books.find((item) => String(item.id) === String(character.default_world_book_id))
         if (book) {
-          const entries = await adminApi.worldBookEntries(book.id)
+        const entries = await pagedAdminApi.worldBookEntriesAll(book.id)
           linked = { worldBook: book, entries }
         }
       } catch {
@@ -117,7 +114,7 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
   }
 
   const handleExportWorldBook = async (book) => {
-    const entries = await adminApi.worldBookEntries(book.id)
+    const entries = await pagedAdminApi.worldBookEntriesAll(book.id)
     const result = exportWorldBook(book, entries)
     toast(`已导出 ${result.filename}（${result.entries} 条条目）`)
   }
@@ -127,22 +124,13 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
     toast(`已导出 ${result.filename}`)
   }
 
-  const activeBook =
-    activeBookId != null
-      ? (lists.worldbooks || []).find((book) => String(book.id) === String(activeBookId)) || null
-      : null
-
-  const activeUser =
-    activeUserId != null
-      ? (lists.users || []).find((entry) => String(entry.id) === String(activeUserId)) || null
-      : null
-
   let content = null
 
   if (section === OVERVIEW_KEY) {
     content = (
       <Dashboard
         lists={lists}
+        counts={counts}
         states={states}
         user={user}
         onNavigate={handleNavigateSection}
@@ -151,6 +139,8 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
     )
   } else if (section === 'audit') {
     content = <AuditPanel logs={lists.audits} queryState={states.audits} />
+  } else if (section === 'chats') {
+    content = <ChatManagerPanel />
   } else if (section === 'notifications') {
     content = <NotificationPanel users={lists.users} queryState={states.users} />
   } else if (section === 'worldbooks') {
@@ -158,7 +148,7 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
       <WorldBookEntriesPanel
         book={activeBook}
         onBack={() => {
-          setActiveBookId(null)
+          setActiveBook(null)
           scrollContentTop()
         }}
       />
@@ -172,7 +162,7 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
         onImport={() => setImportKind('worldbook')}
         onExport={handleExportWorldBook}
         onOpenEntries={(book) => {
-          setActiveBookId(book.id)
+          setActiveBook(book)
           scrollContentTop()
         }}
       />
@@ -183,7 +173,7 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
         user={activeUser}
         users={lists.users}
         onBack={() => {
-          setActiveUserId(null)
+          setActiveUser(null)
           scrollContentTop()
         }}
       />
@@ -195,7 +185,7 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
         ctx={lists}
         currentUserId={user.id}
         onOpenWallet={(entry) => {
-          setActiveUserId(entry.id)
+          setActiveUser(entry)
           scrollContentTop()
         }}
       />
@@ -232,7 +222,7 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
       section={section}
       counts={counts}
       user={user}
-      isFetching={isFetching}
+      isFetching={isFetching || countsFetching}
       onRefresh={refreshAll}
       onNavigate={handleNavigateSection}
       onExit={handleExit}

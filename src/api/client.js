@@ -121,6 +121,7 @@ export async function request(path, options = {}) {
     auth = true,
     headers: extraHeaders = {},
     timeout = DEFAULT_TIMEOUT_MS,
+    withMeta = false,
   } = options
 
   let url = apiPath(path)
@@ -231,12 +232,23 @@ export async function request(path, options = {}) {
 
   // 统一解包；非标准响应（如流式）原样返回
   if (payload && typeof payload === 'object' && 'data' in payload) {
+    if (withMeta) {
+      return {
+        data: payload.data,
+        meta: payload.meta ?? null,
+        message: payload.message ?? '',
+        success: payload.success ?? true,
+      }
+    }
     return payload.data
   }
   return payload
 }
 
 export const get = (path, options = {}) => request(path, { ...options, method: 'GET' })
+/** 与 get 相同，但保留后端顶层 meta（分页信息）；返回 { data, meta, message, success } */
+export const getWithMeta = (path, options = {}) =>
+  request(path, { ...options, method: 'GET', withMeta: true })
 export const post = (path, body, options = {}) =>
   request(path, { ...options, method: 'POST', body })
 export const put = (path, body, options = {}) =>

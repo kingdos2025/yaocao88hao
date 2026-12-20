@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useDeferredValue, useState } from 'react'
 import {
   AlertTriangle,
   Inbox,
@@ -9,29 +9,18 @@ import {
   X,
 } from 'lucide-react'
 import { actionLabel, actionTone, fmtDateTime } from '../schema'
+import PaginationBar from '../components/PaginationBar'
+import { useAdminPagedList } from '../hooks/useAdminPagedList'
 
-export default function AuditPanel({ logs, queryState }) {
-  const list = Array.isArray(logs) ? logs : []
+export default function AuditPanel() {
   const [search, setSearch] = useState('')
-  const filtered = useMemo(() => {
-    const keyword = search.trim().toLowerCase()
-    if (!keyword) return list
-    return list.filter((entry) => {
-      const haystack = [
-        entry.action,
-        entry.target_type,
-        entry.target_id,
-        entry.admin?.name,
-        entry.admin?.email,
-        entry.ip,
-        entry.payload ? JSON.stringify(entry.payload) : '',
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-      return haystack.includes(keyword)
-    })
-  }, [list, search])
+  const deferredSearch = useDeferredValue(search)
+  const [page, setPage] = useState(1)
+  const perPage = 50
+  const paged = useAdminPagedList('audits', { page, perPage, search: deferredSearch })
+  const list = paged.items
+  const total = paged.total
+  const queryState = paged.query
 
   const Icon = ScrollText
   const error = queryState?.error
@@ -47,7 +36,7 @@ export default function AuditPanel({ logs, queryState }) {
           <div className="stt-panel-title-text">
             <h2 className="stt-panel-title">
               审计日志
-              <span className="stt-count-chip">{list.length}</span>
+              <span className="stt-count-chip">{queryState.isLoading && !queryState.data ? '…' : total}</span>
             </h2>
             <p className="stt-panel-desc">
               管理员写操作留痕：操作人、目标、请求数据与来源 IP。
@@ -61,7 +50,10 @@ export default function AuditPanel({ logs, queryState }) {
           <Search size={15} />
           <input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
             placeholder="搜索操作、对象、管理员或数据…"
             aria-label="搜索审计日志"
           />
@@ -70,15 +62,16 @@ export default function AuditPanel({ logs, queryState }) {
               type="button"
               className="stt-search-clear"
               aria-label="清空搜索"
-              onClick={() => setSearch('')}
+              onClick={() => {
+                setSearch('')
+                setPage(1)
+              }}
             >
               <X size={14} />
             </button>
           ) : null}
         </div>
-        <span className="stt-count">
-          {search.trim() ? `${filtered.length} / ${list.length} 条` : `${list.length} 条`}
-        </span>
+        <span className="stt-count">{search.trim() ? `${total} 条匹配` : `${total} 条`}</span>
         <button
           type="button"
           className="icon-btn stt-refresh-btn"
@@ -109,7 +102,7 @@ export default function AuditPanel({ logs, queryState }) {
           <Loader2 size={20} className="stt-spin" />
           <span>正在读取审计日志…</span>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : list.length === 0 ? (
         <div className="stt-empty">
           <span className="stt-empty-icon">
             <Inbox size={26} strokeWidth={1.5} />
@@ -123,13 +116,21 @@ export default function AuditPanel({ logs, queryState }) {
               : '在管理台保存改动后，操作会记录在这里。'}
           </p>
           {search.trim() ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSearch('')}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setSearch('')
+                setPage(1)
+              }}
+            >
               清空搜索
             </button>
           ) : null}
         </div>
       ) : (
-        <div className="stt-table-wrap">
+        <>
+          <div className="stt-table-wrap">
           <table className="stt-table stt-audit-table">
             <thead>
               <tr>
@@ -142,7 +143,7 @@ export default function AuditPanel({ logs, queryState }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((entry) => {
+              {list.map((entry) => {
                 const payload = entry.payload ? JSON.stringify(entry.payload) : ''
                 return (
                   <tr key={entry.id}>
@@ -183,7 +184,16 @@ export default function AuditPanel({ logs, queryState }) {
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+          <PaginationBar
+            page={page}
+            lastPage={paged.lastPage}
+            total={total}
+            perPage={perPage}
+            isFetching={queryState.isFetching}
+            onPageChange={setPage}
+          />
+        </>
       )}
     </section>
   )

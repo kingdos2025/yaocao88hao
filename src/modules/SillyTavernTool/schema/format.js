@@ -90,6 +90,7 @@ export const STT_META_LABELS = {
   'membership_plan.delete': '删除会员套餐',
   'wallet.adjust': '调整钱包余额',
   'wallet.reverse': '冲正钱包流水',
+  'chat.force_delete': '彻底删除对话',
 }
 
 export function actionLabel(action) {
@@ -103,6 +104,7 @@ export function actionTone(action = '') {
   if (suffix === 'create') return 'success'
   if (suffix === 'update') return 'blue'
   if (suffix === 'delete') return 'danger'
+  if (suffix === 'force_delete') return 'danger'
   if (suffix === 'toggle') return 'warning'
   if (suffix === 'publish' || suffix === 'send') return 'violet'
   if (suffix === 'adjust' || suffix === 'reverse') return 'warning'

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -23,6 +23,8 @@ import { adminApi as sttApi } from '../../../api/admin'
 import { invalidateAdmin } from '../../../api/queryKeys'
 import { resolveApiAsset } from '../../../config'
 import FormModal, { ConfirmDialog } from './FormModal'
+import PaginationBar from './PaginationBar'
+import { useAdminPagedList } from '../hooks/useAdminPagedList'
 import { fmtDateTime, optionLabel, toneFor } from '../schema'
 
 function Badge({ tone = 'neutral', children, title }) {
@@ -128,23 +130,37 @@ export default function ResourcePanel({
   customEditor: CustomEditor = null,
 }) {
   const queryClient = useQueryClient()
-  const list = Array.isArray(items) ? items : []
   const [search, setSearch] = useState('')
+  const deferredSearch = useDeferredValue(search)
+  const [page, setPage] = useState(1)
+  const perPage = 50
   const [editor, setEditor] = useState(null)
   const [pendingDelete, setPendingDelete] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [busy, setBusy] = useState({})
 
-  const filtered = useMemo(() => {
-    const keyword = search.trim().toLowerCase()
-    if (!keyword) return list
-    return list.filter((item) => JSON.stringify(item).toLowerCase().includes(keyword))
-  }, [list, search])
+  const paged = useAdminPagedList(resource.key, { page, perPage, search: deferredSearch })
+  const listQuery = paged.query
+  const list = paged.items
+  const total = paged.total
+
+  useEffect(() => {
+    setSearch('')
+    setPage(1)
+    setEditor(null)
+    setPendingDelete(null)
+  }, [resource.key])
+
+  useEffect(() => {
+    if (!listQuery.isFetching && listQuery.data && page > paged.lastPage) {
+      setPage(paged.lastPage)
+    }
+  }, [page, paged.lastPage, listQuery.isFetching, listQuery.data])
 
   const invalidate = () => invalidateAdmin(queryClient)
   const canCreate = resource.canCreate !== false
-  const loading = Boolean(queryState?.isLoading)
-  const error = queryState?.error
+  const loading = Boolean(listQuery.isLoading)
+  const error = listQuery.error
   const Icon = resource.icon
 
   const openCreate = () => setEditor({ mode: 'create', item: null })
@@ -212,7 +228,7 @@ export default function ResourcePanel({
           <div className="stt-panel-title-text">
             <h2 className="stt-panel-title">
               {resource.label}
-              <span className="stt-count-chip">{list.length}</span>
+              <span className="stt-count-chip">{listQuery.isLoading && !listQuery.data ? '…' : total}</span>
             </h2>
             <p className="stt-panel-desc">{resource.description}</p>
           </div>
@@ -243,7 +259,10 @@ export default function ResourcePanel({
           <Search size={15} />
           <input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
             placeholder={`搜索${resource.label}…`}
             aria-label={`搜索${resource.label}`}
           />
@@ -252,23 +271,24 @@ export default function ResourcePanel({
               type="button"
               className="stt-search-clear"
               aria-label="清空搜索"
-              onClick={() => setSearch('')}
+              onClick={() => {
+                setSearch('')
+                setPage(1)
+              }}
             >
               <X size={14} />
             </button>
           ) : null}
         </div>
-        <span className="stt-count">
-          {search.trim() ? `${filtered.length} / ${list.length} 条` : `${list.length} 条`}
-        </span>
+        <span className="stt-count">{search.trim() ? `${total} 条匹配` : `${total} 条`}</span>
         <button
           type="button"
           className="icon-btn stt-refresh-btn"
           aria-label="刷新列表"
           title="刷新列表"
-          onClick={() => queryState?.refetch?.()}
+          onClick={() => listQuery.refetch()}
         >
-          <RefreshCw size={15} className={queryState?.isFetching ? 'stt-spin' : ''} />
+          <RefreshCw size={15} className={listQuery.isFetching ? 'stt-spin' : ''} />
         </button>
       </div>
 
@@ -279,7 +299,7 @@ export default function ResourcePanel({
           <button
             type="button"
             className="stt-alert-action"
-            onClick={() => queryState?.refetch?.()}
+            onClick={() => listQuery.refetch()}
           >
             重试
           </button>
@@ -291,7 +311,7 @@ export default function ResourcePanel({
           <Loader2 size={20} className="stt-spin" />
           <span>正在读取{resource.label}…</span>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : list.length === 0 ? (
         <div className="stt-empty">
           <span className="stt-empty-icon">
             <Inbox size={26} strokeWidth={1.5} />
@@ -305,7 +325,14 @@ export default function ResourcePanel({
               : resource.formHint || '点击「新增」创建第一条记录。'}
           </p>
           {search.trim() ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSearch('')}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setSearch('')
+                setPage(1)
+              }}
+            >
               清空搜索
             </button>
           ) : canCreate ? (
@@ -316,7 +343,8 @@ export default function ResourcePanel({
           ) : null}
         </div>
       ) : (
-        <div className="stt-table-wrap">
+        <>
+          <div className="stt-table-wrap">
           <table className={`stt-table stt-table-${resource.key}`}>
             <thead>
               <tr>
@@ -331,7 +359,7 @@ export default function ResourcePanel({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((item) => {
+              {list.map((item) => {
                 const isSelf = resource.key === 'users' && item.id === currentUserId
                 const testBusy = busy[`test:${item.id}`]
                 const toggleBusy = busy[`toggle:${item.id}`]
@@ -507,28 +535,36 @@ export default function ResourcePanel({
                           </button>
                         ) : null}
 
-                        <button
-                          type="button"
-                          className="stt-row-btn"
-                          title={`编辑${resource.singular}`}
-                          aria-label={`编辑${itemLabel(resource, item)}`}
-                          onClick={() => setEditor({ mode: 'edit', item })}
-                        >
-                          <Pencil size={13} />
-                          <span className="stt-row-btn-text">编辑</span>
-                        </button>
+                        {resource.canEdit !== false ? (
+                          <button
+                            type="button"
+                            className="stt-row-btn"
+                            title={`编辑${resource.singular}`}
+                            aria-label={`编辑${itemLabel(resource, item)}`}
+                            onClick={() => setEditor({ mode: 'edit', item })}
+                          >
+                            <Pencil size={13} />
+                            <span className="stt-row-btn-text">编辑</span>
+                          </button>
+                        ) : null}
 
-                        <button
-                          type="button"
-                          className="stt-row-btn is-danger"
-                          title={isSelf ? '不能删除当前登录账号' : `删除${resource.singular}`}
-                          aria-label={`删除${itemLabel(resource, item)}`}
-                          disabled={isSelf}
-                          onClick={() => setPendingDelete(item)}
-                        >
-                          <Trash2 size={13} />
-                          <span className="stt-row-btn-text">删除</span>
-                        </button>
+                        {resource.canDelete !== false ? (
+                          <button
+                            type="button"
+                            className="stt-row-btn is-danger"
+                            title={isSelf ? '不能删除当前登录账号' : `删除${resource.singular}`}
+                            aria-label={`删除${itemLabel(resource, item)}`}
+                            disabled={isSelf}
+                            onClick={() => setPendingDelete(item)}
+                          >
+                            <Trash2 size={13} />
+                            <span className="stt-row-btn-text">删除</span>
+                          </button>
+                        ) : null}
+
+                        {resource.canEdit === false && resource.canDelete === false ? (
+                          <span className="stt-muted-cell stt-nowrap">只读</span>
+                        ) : null}
                       </div>
                     </td>
                   </tr>
@@ -536,7 +572,16 @@ export default function ResourcePanel({
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+          <PaginationBar
+            page={page}
+            lastPage={paged.lastPage}
+            total={total}
+            perPage={perPage}
+            isFetching={listQuery.isFetching}
+            onPageChange={setPage}
+          />
+        </>
       )}
 
       {editor ? (

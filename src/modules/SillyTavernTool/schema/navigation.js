@@ -1,4 +1,4 @@
-import { BellRing, LayoutDashboard, ScrollText } from 'lucide-react'
+import { BellRing, LayoutDashboard, MessageSquareText, ScrollText } from 'lucide-react'
 import { adminSectionPath } from '../../../router'
 import { RESOURCES } from './resources'
 
@@ -65,6 +65,15 @@ export const WORKBENCH_GROUPS = [
     label: '用户与系统',
     items: [
       resourceItem('users', { label: '用户与钱包', group: '用户与系统' }),
+      {
+        key: 'chats',
+        label: '对话管理',
+        icon: MessageSquareText,
+        description: '查看用户会话与消息，支持彻底删除（含已删除回收站）',
+        group: '用户与系统',
+        countKey: 'chats',
+      },
+      resourceItem('billing-records', { label: '计费记录', group: '用户与系统', countKey: 'billing-records' }),
       {
         key: 'notifications',
         label: '发送通知',

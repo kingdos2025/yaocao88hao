@@ -42,6 +42,14 @@ export const PROMPT_TYPES = [
   { value: 'other', label: 'Other' },
 ]
 
+/** 角色卡评级（前端稀有度角标）：空值 = 无评级 */
+export const CHARACTER_GRADES = [
+  { value: 'R', label: 'R' },
+  { value: 'SR', label: 'SR' },
+  { value: 'SSR', label: 'SSR' },
+  { value: 'UR', label: 'UR' },
+]
+
 export const PLUGIN_SOURCES = [
   { value: 'builtin', label: '内置' },
   { value: 'market', label: '插件市场' },
@@ -68,7 +76,21 @@ export const TASK_TRIGGERS = [
 
 export const REWARD_ASSETS = [
   { value: 'coins', label: '金币' },
-  { value: 'diamonds', label: '钻石' },
+]
+
+export const BILLING_STATUSES = [
+  { value: 'held', label: '预授权中' },
+  { value: 'settled', label: '已结算' },
+  { value: 'released', label: '已释放' },
+  { value: 'failed', label: '失败' },
+]
+
+export const BILLING_PURPOSES = [
+  { value: 'chat', label: '聊天' },
+  { value: 'regenerate', label: '重新生成' },
+  { value: 'translation', label: '翻译' },
+  { value: 'image', label: '配图生成' },
+  { value: 'voice', label: '配语音' },
 ]
 
 export const PAYMENT_DRIVERS = [
