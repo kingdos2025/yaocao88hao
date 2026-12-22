@@ -113,6 +113,9 @@ export const chatsApi = {
     post(`/chats/${chatId}/messages/${messageId}/translate`, payload, { timeout: 90_000 }),
   generateMessageImage: (chatId, messageId, payload = {}) =>
     post(`/chats/${chatId}/messages/${messageId}/image`, payload, { timeout: 240_000 }),
+  /** 编译生图提示词（按对话模型 token 计费） */
+  compileMessageImagePrompt: (chatId, messageId, payload = {}) =>
+    post(`/chats/${chatId}/messages/${messageId}/image/prompt`, payload, { timeout: 90_000 }),
   generateMessageVoice: (chatId, messageId, payload = {}) =>
     post(`/chats/${chatId}/messages/${messageId}/voice`, payload, { timeout: 90_000 }),
 }

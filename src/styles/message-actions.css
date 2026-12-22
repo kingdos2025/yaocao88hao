@@ -261,7 +261,7 @@
 .msg-creation-image figcaption {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   color: var(--app-text-tertiary);
   font-size: 10.5px;
   line-height: 1.5;
@@ -269,12 +269,68 @@
 .msg-creation-image figcaption span {
   color: var(--app-text-secondary);
 }
-.msg-creation-image figcaption small {
+.msg-image-prompt {
   display: -webkit-box;
+  margin: 0;
   overflow: hidden;
+  color: var(--app-text-tertiary);
   font-size: 10.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+.msg-image-prompt.is-expanded {
+  display: block;
+  overflow: visible;
+  color: var(--app-text-secondary);
+  -webkit-line-clamp: unset;
+}
+.msg-prompt-toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-primary-light);
+  font-size: 10.5px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.msg-prompt-toggle:hover {
+  text-decoration: underline;
+}
+.msg-prompt-toggle:focus-visible {
+  outline: 1px solid var(--app-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.msg-prompt-toggle svg {
+  transition: transform 0.15s ease;
+}
+.msg-prompt-toggle svg.is-open {
+  transform: rotate(180deg);
+}
+.msg-image-negative {
+  margin: 2px 0 0;
+  padding: 5px 8px;
+  border-left: 2px solid rgba(157, 134, 253, 0.42);
+  border-radius: 0 7px 7px 0;
+  background: rgba(157, 134, 253, 0.06);
+  color: var(--app-text-tertiary);
+  font-size: 10.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.msg-image-negative b {
+  display: block;
+  margin-bottom: 1px;
+  color: var(--app-text-secondary);
+  font-weight: 600;
 }
 .msg-voice-audio {
   display: block;

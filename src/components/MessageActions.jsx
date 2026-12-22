@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Check,
+  ChevronDown,
   Copy,
   Image as ImageIcon,
   Languages,
@@ -14,6 +15,7 @@ import { resolveApiAsset } from '../config'
 import { useMessageCreation } from '../api/hooks'
 import { toast } from './kit'
 import ImagePreviewModal from './ImagePreviewModal'
+import ImagePromptModal from './ImagePromptModal'
 
 const TARGET_LANGUAGES = [
   { value: '', label: '自动识别' },
@@ -79,6 +81,9 @@ export default function MessageActions({
   const [targetLang, setTargetLang] = useState('')
   const [playTick, setPlayTick] = useState(0)
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false)
+  const [imagePromptOpen, setImagePromptOpen] = useState(false)
+  const [imagePromptSeed, setImagePromptSeed] = useState(null)
+  const [imagePromptExpanded, setImagePromptExpanded] = useState(false)
   const inFlight = useRef({})
   const autoTriggeredRef = useRef('')
   const audioRef = useRef(null)
@@ -106,6 +111,9 @@ export default function MessageActions({
           '',
       )
     : ''
+  const imagePrompt = image?.params?.prompt || image?.result?.prompt || ''
+  const imageNegativePrompt =
+    image?.params?.negative_prompt || image?.result?.negative_prompt || ''
   const voiceUrl = voice
     ? resolveApiAsset(
         voice.result?.url ||
@@ -139,6 +147,11 @@ export default function MessageActions({
     },
     [],
   )
+
+  // 重新生成后恢复折叠，避免旧提示词的展开状态沿用
+  useEffect(() => {
+    setImagePromptExpanded(false)
+  }, [image?.id])
 
   const run = async (type, payload = {}) => {
     if (inFlight.current[type]) return null
@@ -235,15 +248,26 @@ export default function MessageActions({
       setDismissed((prev) => ({ ...prev, image: false }))
       return
     }
-    await run('image', { model: imageModel || undefined })
+    setImagePromptSeed(null)
+    setImagePromptOpen(true)
   }
 
+  /**
+   * 重新生成先打开提示词弹窗（而不是立刻按旧参数扣费重发）：
+   * 让用户可以看清 / 修改提示词、重新选择图片尺寸，再确认生成。
+   */
   const handleRegenerateImage = async () => {
-    await run('image', {
-      model: image?.model || imageModel || undefined,
-      aspect_ratio: image?.params?.aspect_ratio || image?.result?.aspect_ratio || '1:1',
-      prompt_optimizer: image?.params?.prompt_optimizer ?? true,
+    if (pending.image) return
+    setErrors((prev) => ({ ...prev, image: '' }))
+    setImagePromptSeed({
+      prompt: imagePrompt,
+      negative: imageNegativePrompt,
+      aspect: image?.params?.aspect_ratio || image?.result?.aspect_ratio || '1:1',
+      style: image?.params?.style || 'auto',
+      compiled: Boolean(image?.params?.compiled ?? image?.result?.compiled),
+      model: image?.model || imageModel || '',
     })
+    setImagePromptOpen(true)
   }
 
   const handleVoice = async () => {
@@ -465,7 +489,35 @@ export default function MessageActions({
               </button>
               <figcaption>
                 <span>{image.model} · {image.result?.aspect_ratio || image.params?.aspect_ratio || '1:1'}</span>
-                <small>{image.params?.prompt || image.result?.prompt || ''}</small>
+                {imagePrompt ? (
+                  <>
+                    <p
+                      className={`msg-image-prompt${imagePromptExpanded ? ' is-expanded' : ''}`}
+                    >
+                      {imagePrompt}
+                    </p>
+                    {imagePrompt.length > 90 || imageNegativePrompt ? (
+                      <button
+                        type="button"
+                        className="msg-prompt-toggle"
+                        aria-expanded={imagePromptExpanded}
+                        onClick={() => setImagePromptExpanded((value) => !value)}
+                      >
+                        {imagePromptExpanded ? '收起提示词' : '展开完整提示词'}
+                        <ChevronDown
+                          size={12}
+                          className={imagePromptExpanded ? 'is-open' : ''}
+                        />
+                      </button>
+                    ) : null}
+                    {imagePromptExpanded && imageNegativePrompt ? (
+                      <p className="msg-image-negative">
+                        <b>负面提示词</b>
+                        {imageNegativePrompt}
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
               </figcaption>
             </figure>
           ) : null}
@@ -563,8 +615,32 @@ export default function MessageActions({
         alt="根据这条角色回复生成的配图"
         title="生成图片"
         meta={`${image?.model || 'AI 绘图'} · ${image?.result?.aspect_ratio || image?.params?.aspect_ratio || '1:1'}`}
-        caption={image?.params?.prompt || image?.result?.prompt || '根据这条角色回复生成的配图'}
+        caption={
+          imagePrompt
+            ? `正向提示词：${imagePrompt}${imageNegativePrompt ? `\n负面提示词：${imageNegativePrompt}` : ''}`
+            : '根据这条角色回复生成的配图'
+        }
         onClose={() => setImagePreviewOpen(false)}
+      />
+
+      <ImagePromptModal
+        open={imagePromptOpen}
+        sessionId={sessionId}
+        messageId={message.id}
+        imageModel={imagePromptSeed?.model || imageModel}
+        aspectDefault={imagePromptSeed?.aspect || '1:1'}
+        aspectOptions={mediaOptions?.aspect_ratios}
+        mode={imagePromptSeed ? 'regenerate' : 'create'}
+        initial={imagePromptSeed}
+        pending={Boolean(pending.image)}
+        error={errors.image || ''}
+        onClose={() => {
+          if (!pending.image) {
+            setImagePromptOpen(false)
+            setImagePromptSeed(null)
+          }
+        }}
+        onSubmit={(payload) => run('image', payload)}
       />
     </div>
   )
