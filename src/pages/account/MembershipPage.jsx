@@ -235,7 +235,7 @@ export function MembershipPage() {
       {tab === 'diamond' ? (
         <div className="panel diamond-panel">
           <p className="page-note">
-            所有 AI 消费统一用「积分」结算：1 积分 = $0.0001。对话 / 翻译按 token 用量计算：加权用量 = 输入、缓存、输出 tokens × 对应模型单价；原始积分 = 加权用量 ÷ 5，不足 1 积分向上取整。
+            所有 AI 消费统一用「积分」结算：1 积分 = $0.0001。对话 / 翻译按 token 用量计算：加权用量 = 输入、缓存、输出 tokens × 对应模型单价；原始积分 = 加权用量 ÷ 5，最终积分向上取整到 100 的倍数（最低 100 积分）。
           </p>
           <div className="diamond-balance">
             <span>当前可用积分</span>
@@ -259,7 +259,7 @@ export function MembershipPage() {
             ) : null}
             <div>
               <b>怎么算</b>
-              <span>例：输入 3446 tokens、输出 470 tokens（DeepSeek-Flash 单价 $0.30 / $1.20 每百万）：(3446×0.30 + 470×1.20) ÷ 5 = 319.56 → 实扣 320 积分。充值或任务奖励的金币 / 钻石都按 1:1 当作积分抵扣。</span>
+              <span>例：输入 3446 tokens、输出 470 tokens（DeepSeek-Flash 单价 $0.30 / $1.20 每百万）：(3446×0.30 + 470×1.20) ÷ 5 = 319.56 → 按 100 积分向上取整，实扣 400 积分。充值或任务奖励的金币 / 钻石都按 1:1 当作积分抵扣。</span>
             </div>
             <div>
               <b>怎么扣</b>
