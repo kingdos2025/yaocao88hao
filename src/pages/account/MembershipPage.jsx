@@ -56,7 +56,7 @@ export function MembershipPage() {
     wallet?.available_points != null
       ? Number(wallet.available_points)
       : Math.max(0, Number(diamonds) + Number(coins) - billingDebt)
-  const overdraftLimit = Number(wallet?.overdraft_limit_points ?? 2000)
+  const overdraftLimit = Number(wallet?.overdraft_limit_points ?? 500)
   const selectedPlan = membershipPlans.find((p) => p.key === selected) || membershipPlans[0]
   const channels = Array.isArray(payOptions?.channels) ? payOptions.channels : []
   const usdtAvailable = Boolean(payOptions?.usdt_available && channels.length)
