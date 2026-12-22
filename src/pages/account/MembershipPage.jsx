@@ -51,6 +51,12 @@ export function MembershipPage() {
   const { data: payOptions, isLoading: optionsLoading } = usePaymentOptions()
   const diamonds = wallet?.diamonds ?? u.diamonds ?? 0
   const coins = wallet?.coins ?? u.coins ?? 0
+  const billingDebt = Number(wallet?.billing_debt || 0)
+  const availablePoints =
+    wallet?.available_points != null
+      ? Number(wallet.available_points)
+      : Math.max(0, Number(diamonds) + Number(coins) - billingDebt)
+  const overdraftLimit = Number(wallet?.overdraft_limit_points ?? 2000)
   const selectedPlan = membershipPlans.find((p) => p.key === selected) || membershipPlans[0]
   const channels = Array.isArray(payOptions?.channels) ? payOptions.channels : []
   const usdtAvailable = Boolean(payOptions?.usdt_available && channels.length)
@@ -118,7 +124,8 @@ export function MembershipPage() {
         <p className="member-hint">
           {u.vipDaysLeft > 0 ? `会员有效期剩余 ${u.vipDaysLeft} 天` : '当前未开通会员'}
           {' · '}
-          钻石 {fmt(diamonds)} · 金币 {fmt(coins)}
+          可用积分 {fmt(availablePoints)}（永久 {fmt(diamonds)} · 限时 {fmt(coins)}
+          {billingDebt > 0 ? ` · 欠款 ${fmt(billingDebt)}` : ''}）
         </p>
       </section>
 
@@ -227,15 +234,42 @@ export function MembershipPage() {
 
       {tab === 'diamond' ? (
         <div className="panel diamond-panel">
-          <p className="page-note">钻石是药草88号的通用点数；开通会员套餐会按套餐立即赠送钻石，并累计每日金币。</p>
+          <p className="page-note">
+            所有 AI 消费统一用「积分」结算：1 积分 = $0.0001。对话 / 翻译按 token 用量计算：加权用量 = 输入、缓存、输出 tokens × 对应模型单价；原始积分 = 加权用量 ÷ 5，不足 1 积分向上取整。
+          </p>
           <div className="diamond-balance">
-            <span>当前余额</span>
-            <b>{fmt(diamonds)}</b>
+            <span>当前可用积分</span>
+            <b>{fmt(availablePoints)}</b>
           </div>
           <div className="diamond-info-list">
-            <div><b>获取方式</b><span>选择任意会员套餐并使用 USDT 支付，赠送钻石即时到账</span></div>
-            <div><b>金币余额</b><span>{fmt(coins)} 金币（每日签到与任务可继续领取）</span></div>
-            <div><b>消费记录</b><span>所有奖励与充值入账都写入钱包流水，可在管理后台 / 个人页查看余额</span></div>
+            <div>
+              <b>积分构成</b>
+              <span>
+                永久积分（原钻石）{fmt(diamonds)} · 限时积分（原金币）{fmt(coins)}
+                {wallet?.coin_expires_at
+                  ? `（最早批次 ${fmtTime(wallet.coin_expires_at)} 到期，请优先使用）`
+                  : '（限时积分每次发放独立 30 天有效）'}
+              </span>
+            </div>
+            {billingDebt > 0 ? (
+              <div>
+                <b>透支欠款</b>
+                <span>{fmt(billingDebt)} 积分；充值、签到或任务奖励到账后会自动抵扣，结清前暂停 AI 调用。</span>
+              </div>
+            ) : null}
+            <div>
+              <b>怎么算</b>
+              <span>例：输入 3446 tokens、输出 470 tokens（DeepSeek-Flash 单价 $0.30 / $1.20 每百万）：(3446×0.30 + 470×1.20) ÷ 5 = 319.56 → 实扣 320 积分。充值或任务奖励的金币 / 钻石都按 1:1 当作积分抵扣。</span>
+            </div>
+            <div>
+              <b>怎么扣</b>
+              <span>先扣限时积分（原金币，最早到期批次优先，每次发放 30 天有效），不足再扣永久积分（原钻石，充值获得，不过期）。</span>
+            </div>
+            <div>
+              <b>余额不足</b>
+              <span>尾部余额不够本次冻结时，可在 {fmt(overdraftLimit)} 积分额度内小额透支先完成当前回复；结清欠款后即可继续使用。选择任意会员套餐并用 USDT 支付即可充值永久积分。</span>
+            </div>
+            <div><b>消费记录</b><span>所有 AI 扣费、奖励与充值入账都写入钱包流水与计费审计，可在管理后台 / 个人页查看余额。</span></div>
           </div>
           <button type="button" className="btn btn-primary btn-block" onClick={() => setTab('membership')}>
             <Wallet size={15} /> 去选择会员套餐并用 USDT 支付

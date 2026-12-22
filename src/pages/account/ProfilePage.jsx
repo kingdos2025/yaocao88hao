@@ -32,6 +32,11 @@ export function ProfilePage() {
   const { data: wallet } = useWallet()
   const diamonds = wallet?.diamonds ?? u.diamonds ?? 0
   const coins = wallet?.coins ?? u.coins ?? 0
+  const billingDebt = Number(wallet?.billing_debt || 0)
+  const availablePoints =
+    wallet?.available_points != null
+      ? Number(wallet.available_points)
+      : Math.max(0, Number(diamonds) + Number(coins) - billingDebt)
   return (
     <div className="page">
       <PageHeader
@@ -82,12 +87,12 @@ export function ProfilePage() {
       <section className="wallet-grid">
         <button type="button" className="panel wallet-card" onClick={() => navigate('/profile/membership')}>
           <span className="wallet-label">
-            钻石余额 <em>立即充值</em>
+            可用积分 <em>{billingDebt > 0 ? `欠款 ${fmt(billingDebt)} · 去抵扣` : '明细 / 充值'}</em>
           </span>
-          <b className="wallet-value">{fmt(diamonds)}</b>
+          <b className="wallet-value">{fmt(availablePoints)}</b>
         </button>
         <button type="button" className="panel wallet-card" onClick={() => navigate('/profile/tasks')}>
-          <span className="wallet-label">签到金币</span>
+          <span className="wallet-label">限时积分（金币）</span>
           <b className="wallet-value">{fmt(coins)}</b>
         </button>
       </section>

@@ -11,6 +11,12 @@ export default function TopBar({ tab, onTabChange, onSearch, onDemo, onWallet, s
   const currentUser = useCurrentUser()
   const { data: wallet } = useWallet()
   const diamonds = wallet?.diamonds ?? currentUser?.diamonds ?? 0
+  const coins = wallet?.coins ?? currentUser?.coins ?? 0
+  const billingDebt = Number(wallet?.billing_debt || 0)
+  const availablePoints =
+    wallet?.available_points != null
+      ? Number(wallet.available_points)
+      : Math.max(0, Number(diamonds) + Number(coins) - billingDebt)
 
   const handleTabKeyDown = (event, index) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
@@ -52,9 +58,9 @@ export default function TopBar({ tab, onTabChange, onSearch, onDemo, onWallet, s
           type="button"
           className="tb-wallet"
           onClick={onWallet}
-          title="钻石余额 · 前往会员中心"
+          title={`可用积分 ${availablePoints.toLocaleString('zh-CN')}（永久积分 + 限时积分${billingDebt > 0 ? ` - 透支欠款 ${billingDebt}` : ''}）· 前往会员中心`}
         >
-          {shortNumber(diamonds)}
+          {shortNumber(availablePoints)}
         </button>
 
         <button
