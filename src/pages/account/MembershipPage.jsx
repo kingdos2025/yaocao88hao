@@ -267,7 +267,7 @@ export function MembershipPage() {
             </div>
             <div>
               <b>余额不足</b>
-              <span>尾部余额不够本次冻结时，可在 {fmt(overdraftLimit)} 积分额度内小额透支先完成当前回复；结清欠款后即可继续使用。选择任意会员套餐并用 USDT 支付即可充值永久积分。</span>
+              <span>发送时不冻结积分，回复完成后按实际用量从可用积分扣除；余额不足时可在 {fmt(overdraftLimit)} 积分额度内小额透支，欠款结清后即可继续使用。选择任意会员套餐并用 USDT 支付即可充值永久积分。</span>
             </div>
             <div><b>消费记录</b><span>所有 AI 扣费、奖励与充值入账都写入钱包流水与计费审计，可在管理后台 / 个人页查看余额。</span></div>
           </div>
