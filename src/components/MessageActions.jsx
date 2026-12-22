@@ -7,6 +7,7 @@ import {
   Languages,
   Loader2,
   RefreshCw,
+  SlidersHorizontal,
   Volume2,
   X,
   ZoomIn,
@@ -242,21 +243,40 @@ export default function MessageActions({
     if (created?.params?.target_lang) setTargetLang(created.params.target_lang)
   }
 
+  /**
+   * 生成图片：首张图直接请求后端静默编译提示词并出图（不打断用户）；
+   * 已有配图时按钮只负责展开 / 定位结果面板。
+   */
   const handleImage = async () => {
     if (pending.image) return
     if (image) {
       setDismissed((prev) => ({ ...prev, image: false }))
       return
     }
-    setImagePromptSeed(null)
-    setImagePromptOpen(true)
+    setDismissed((prev) => ({ ...prev, image: false }))
+    await run('image', { model: imageModel || undefined })
   }
 
   /**
-   * 重新生成先打开提示词弹窗（而不是立刻按旧参数扣费重发）：
-   * 让用户可以看清 / 修改提示词、重新选择图片尺寸，再确认生成。
+   * 重新生成：直接用这张配图已保存的参数（提示词 / 画幅 / 模型）重发一张，
+   * 不再弹窗、也不重复编译提示词。想改参数请用旁边的「编辑参数」。
    */
   const handleRegenerateImage = async () => {
+    if (pending.image) return
+    await run('image', {
+      model: image?.model || imageModel || undefined,
+      aspect_ratio: image?.params?.aspect_ratio || image?.result?.aspect_ratio || '1:1',
+      prompt: imagePrompt || undefined,
+      negative_prompt: imageNegativePrompt || undefined,
+      prompt_compiled: Boolean(image?.params?.compiled ?? image?.result?.compiled),
+      prompt_optimizer: image?.params?.prompt_optimizer ?? false,
+      style: image?.params?.style || 'auto',
+      n: 1,
+    })
+  }
+
+  /** 编辑参数：生成完成后打开参数编辑弹窗，改提示词 / 画幅 / 画风后再重新生成 */
+  const handleEditImageParams = () => {
     if (pending.image) return
     setErrors((prev) => ({ ...prev, image: '' }))
     setImagePromptSeed({
@@ -442,16 +462,28 @@ export default function MessageActions({
             </span>
             <div className="msg-creation-tools">
               {image ? (
-                <button
-                  type="button"
-                  className="msg-mini-btn"
-                  onClick={handleRegenerateImage}
-                  disabled={Boolean(pending.image)}
-                  title="按相同参数重新生成一张"
-                >
-                  <RefreshCw size={12} className={pending.image ? 'is-spin' : ''} />
-                  重新生成
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="msg-mini-btn"
+                    onClick={handleEditImageParams}
+                    disabled={Boolean(pending.image)}
+                    title="编辑提示词、画幅比例后重新生成"
+                  >
+                    <SlidersHorizontal size={12} />
+                    编辑参数
+                  </button>
+                  <button
+                    type="button"
+                    className="msg-mini-btn"
+                    onClick={handleRegenerateImage}
+                    disabled={Boolean(pending.image)}
+                    title="按当前参数重新生成一张"
+                  >
+                    <RefreshCw size={12} className={pending.image ? 'is-spin' : ''} />
+                    重新生成
+                  </button>
+                </>
               ) : null}
               <button
                 type="button"
@@ -465,7 +497,7 @@ export default function MessageActions({
           </header>
           {pending.image ? (
             <div className="msg-creation-loading">
-              <Loader2 size={14} className="is-spin" /> 正在生成图片，通常需要 15–35 秒…
+              <Loader2 size={14} className="is-spin" /> 正在生成图片，通常需要 15–45 秒…
             </div>
           ) : null}
           {image && imageUrl ? (
@@ -630,7 +662,6 @@ export default function MessageActions({
         imageModel={imagePromptSeed?.model || imageModel}
         aspectDefault={imagePromptSeed?.aspect || '1:1'}
         aspectOptions={mediaOptions?.aspect_ratios}
-        mode={imagePromptSeed ? 'regenerate' : 'create'}
         initial={imagePromptSeed}
         pending={Boolean(pending.image)}
         error={errors.image || ''}

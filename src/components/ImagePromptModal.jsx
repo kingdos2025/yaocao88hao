@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Image as ImageIcon, Loader2, RefreshCw, X } from 'lucide-react'
 import { chatsApi } from '../api/endpoints'
 
@@ -27,12 +28,11 @@ const ASPECT_SIZE_LABELS = {
 }
 
 /**
- * 生图提示词编译弹窗：
- * 打开时根据当前回复 + 上下文 + 角色外观设定自动编译提示词；
- * 可切换画风 / 补充要求重新编译，确认或修改正向、负面提示词后再生成图片。
- * 已生成过图片时进入「重新生成」模式：沿用上次提示词与画幅，不再自动花钱编译；
- * 用户可以修改提示词、重新选择尺寸 / 画幅后再提交。
- * 提示词编译与生图是两次独立计费：编译按对话 token，生成按图片单价。
+ * 生图参数编辑弹窗（图片生成完成后的手动微调入口）：
+ * - 首次「生成图片」由后端静默编译提示词并直接出图，不经过本弹窗；
+ * - 用户对配图不满意时点「编辑参数」，回填上次的提示词 / 画幅 / 画风；
+ * - 可直接修改提示词或画幅，也可切换画风 / 补充要求后重新编译（按对话 token 计费）；
+ * - 点击「重新生成」后按张计费，沿用当前表单参数出图。
  */
 export default function ImagePromptModal({
   open,
@@ -41,7 +41,6 @@ export default function ImagePromptModal({
   imageModel,
   aspectDefault = '1:1',
   aspectOptions,
-  mode = 'create',
   initial = null,
   pending = false,
   error = '',
@@ -60,7 +59,6 @@ export default function ImagePromptModal({
   const [compiling, setCompiling] = useState(false)
   const [compileError, setCompileError] = useState('')
   const requestSeq = useRef(0)
-  const isRegenerate = mode === 'regenerate'
 
   const runCompile = async (nextStyle, nextHint) => {
     if (!sessionId || !messageId) return
@@ -88,6 +86,7 @@ export default function ImagePromptModal({
     }
   }
 
+  // 打开时回填当前配图的提示词与参数；编辑参数不自动调用计费编译。
   useEffect(() => {
     if (!open) return undefined
     const seed = initial && typeof initial === 'object' ? initial : null
@@ -103,15 +102,13 @@ export default function ImagePromptModal({
     setCompiled(seedPrompt ? Boolean(seed?.compiled) : false)
     setCompileError('')
     setCompiling(false)
-    // 重新生成复用已编译的提示词，不再自动调用计费编译；仅首次生成时自动编译。
-    // 旧配图没有保存提示词时留空，由用户点击「重新编译」显式触发。
-    if (!seedPrompt && mode !== 'regenerate') void runCompile(seed?.style || 'auto', '')
+    requestSeq.current += 1
     return () => {
       // 关闭后忽略仍在进行的编译响应（服务端调用本身不会因关闭弹窗而取消计费）
       requestSeq.current += 1
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, sessionId, messageId, mode])
+  }, [open, sessionId, messageId])
 
   useEffect(() => {
     if (!open) return undefined
@@ -121,6 +118,16 @@ export default function ImagePromptModal({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [open, pending, compiling, onClose])
+
+  // 弹窗打开期间锁定页面滚动，避免移动端穿透滚动背景
+  useEffect(() => {
+    if (!open) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
+  }, [open])
 
   if (!open) return null
 
@@ -148,14 +155,14 @@ export default function ImagePromptModal({
       prompt: prompt.trim(),
       negative_prompt: negative.trim() || undefined,
       style,
-      prompt_optimizer: false,
       prompt_compiled: Boolean(compiled),
       n: 1,
     })
     if (created) onClose?.()
   }
 
-  return (
+  // 通过 Portal 挂载到 body：避免聊天气泡的 transform / overflow 使 fixed 弹窗错位或被裁切
+  return createPortal(
     <div
       className="usdt-modal-backdrop"
       role="presentation"
@@ -175,14 +182,8 @@ export default function ImagePromptModal({
               <ImageIcon size={18} />
             </span>
             <div>
-              <h2 id="image-prompt-title">
-                {isRegenerate ? '调整并重新生成图片' : 'AI 编译生图提示词'}
-              </h2>
-              <p>
-                {isRegenerate
-                  ? '沿用上次提示词，可修改提示词、重新选择图片尺寸后再生成'
-                  : '根据当前回复、最近对话与角色外观设定生成画面提示词，可预览修改后再出图'}
-              </p>
+              <h2 id="image-prompt-title">编辑生图参数</h2>
+              <p>提示词、画幅可直接修改；切换画风或重新编译会更新提示词</p>
             </div>
           </div>
           <button
@@ -190,7 +191,7 @@ export default function ImagePromptModal({
             className="ip-close"
             onClick={() => !pending && !compiling && onClose?.()}
             disabled={pending || compiling}
-            aria-label="关闭生图提示词弹窗"
+            aria-label="关闭生图参数弹窗"
           >
             <X size={16} />
           </button>
@@ -245,7 +246,10 @@ export default function ImagePromptModal({
           </div>
 
           <div className="ip-field">
-            <span>补充画面要求（可选）</span>
+            <span>
+              补充画面要求（可选）
+              <small>修改后在编译时生效</small>
+            </span>
             <div className="ip-hint-row">
               <input
                 className="ip-input"
@@ -286,21 +290,19 @@ export default function ImagePromptModal({
 
           <label className="ip-field">
             <span>
-              正向提示词
+              <b>正向提示词</b>
               <small>{prompt.length} / 1200</small>
             </span>
             <textarea
               className="ip-textarea ip-textarea-prompt"
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              rows={Math.min(18, Math.max(6, Math.ceil(prompt.length / 58)))}
+              rows={Math.min(18, Math.max(5, Math.ceil(prompt.length / 58)))}
               maxLength={1200}
               placeholder={
                 compiling
                   ? '正在编译提示词…'
-                  : isRegenerate
-                    ? '这张旧配图没有保存提示词，点击上方「重新编译」生成提示词'
-                    : '编译完成后可在这里直接修改提示词'
+                  : '这张配图没有保存提示词，点击上方「重新编译」生成提示词'
               }
               disabled={compiling || pending}
               aria-label="生图正向提示词"
@@ -309,7 +311,7 @@ export default function ImagePromptModal({
 
           <label className="ip-field">
             <span>
-              负面提示词
+              <b>负面提示词</b>
               <small>{negative.length} / 300</small>
             </span>
             <textarea
@@ -341,16 +343,18 @@ export default function ImagePromptModal({
           ) : null}
           {billing ? (
             <p className="ip-meta">
-              提示词编译消耗 {billingText}
+              本次重新编译消耗 {billingText}
               {billing.usage_source === 'estimated' ? '（按估算用量）' : ''}
-              {compilerModel ? ` · ${compilerModel}` : ''}；生成图片另按张计费
+              {compilerModel ? ` · ${compilerModel}` : ''}；重新生成图片另按张计费
             </p>
           ) : null}
         </div>
 
         <footer className="usdt-modal-foot">
           <span className="ip-foot-note">
-            {pending ? '正在生成图片，通常需要 15–35 秒…' : '提示词编译与生图分别计费；金币优先，不足再扣钻石'}
+            {pending
+              ? '正在生成图片，通常需要 15–45 秒…'
+              : '切换画风 / 重新编译按 token 另计费，重新生成按张计费'}
           </span>
           <div className="ip-foot-actions">
             <button
@@ -368,11 +372,12 @@ export default function ImagePromptModal({
               disabled={!canGenerate}
             >
               {pending ? <Loader2 size={14} className="is-spin" /> : <ImageIcon size={14} />}
-              {pending ? '生成中…' : isRegenerate ? '重新生成' : '生成图片'}
+              {pending ? '生成中…' : '重新生成'}
             </button>
           </div>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
