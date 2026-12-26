@@ -76,10 +76,23 @@ export default function LoginSheet() {
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [inviteCode, setInviteCode] = useState('')
+  const [code, setCode] = useState('')
   const [showPwd, setShowPwd] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [codeBusy, setCodeBusy] = useState(false)
+  const [cooldownUntil, setCooldownUntil] = useState(0)
+  const [cooldownEmail, setCooldownEmail] = useState('')
+  const [sentTo, setSentTo] = useState('')
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [error, setError] = useState('')
-  const { login, register, isAuthenticated, user } = useAuth()
+  const { login, register, sendRegisterCode, isAuthenticated, user } = useAuth()
+
+  const normalizedEmail = email.trim().toLowerCase()
+  const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  const cooldownRemaining =
+    cooldownEmail === normalizedEmail && cooldownUntil > nowMs
+      ? Math.ceil((cooldownUntil - nowMs) / 1000)
+      : 0
 
   useEffect(() => {
     const show = (event) => {
@@ -106,10 +119,58 @@ export default function LoginSheet() {
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
+  // 重发倒计时：以绝对时间计算，切换标签页回来也不会漂移
+  useEffect(() => {
+    if (!cooldownUntil) return undefined
+    const tick = () => {
+      const now = Date.now()
+      setNowMs(now)
+      if (now >= cooldownUntil) clearInterval(timer)
+    }
+    const timer = setInterval(tick, 500)
+    return () => clearInterval(timer)
+  }, [cooldownUntil])
+
+  const sendCode = async () => {
+    if (codeBusy || busy || cooldownRemaining > 0) return
+    const target = normalizedEmail
+    if (!emailLooksValid) {
+      setError('请输入正确的邮箱地址')
+      return
+    }
+    setError('')
+    setCodeBusy(true)
+    try {
+      const result = await sendRegisterCode(target)
+      const resendAfter = Math.max(1, Number(result?.resend_after) || 60)
+      const now = Date.now()
+      setNowMs(now)
+      setCooldownEmail(target)
+      setCooldownUntil(now + resendAfter * 1000)
+      setSentTo(target)
+      toast('验证码已发送，请查收邮箱')
+    } catch (err) {
+      setError(err?.message || '验证码发送失败，请稍后重试')
+      const retryAfter = Number(err?.data?.retry_after)
+      if (err?.status === 429 && Number.isFinite(retryAfter) && retryAfter > 0) {
+        const now = Date.now()
+        setNowMs(now)
+        setCooldownEmail(target)
+        setCooldownUntil(now + Math.ceil(retryAfter) * 1000)
+      }
+    } finally {
+      setCodeBusy(false)
+    }
+  }
+
   const submit = async (event) => {
     event.preventDefault()
     if (busy) return
     setError('')
+    if (mode === 'register' && !/^\d{6}$/.test(code)) {
+      setError('请输入 6 位邮箱验证码')
+      return
+    }
     setBusy(true)
     try {
       if (mode === 'login') {
@@ -121,12 +182,17 @@ export default function LoginSheet() {
           email: email.trim(),
           password,
           password_confirmation: password,
+          code,
           ...(inviteCode.trim() ? { invite_code: inviteCode.trim() } : {}),
         })
         toast('注册成功，已连接后端')
       }
       setOpen(false)
       setPassword('')
+      setCode('')
+      setSentTo('')
+      setCooldownUntil(0)
+      setCooldownEmail('')
     } catch (err) {
       setError(err?.message || '操作失败，请稍后重试')
     } finally {
@@ -171,6 +237,43 @@ export default function LoginSheet() {
             <span>邮箱</span>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="name@example.com" autoComplete="email" />
           </label>
+          {mode === 'register' && (
+            <div className="login-code-field">
+              <label htmlFor="yc88-register-code">邮箱验证码</label>
+              <div className="login-code-row">
+                <input
+                  id="yc88-register-code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  required
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  placeholder="6 位数字验证码"
+                  autoComplete="one-time-code"
+                />
+                <button
+                  type="button"
+                  className="login-code-btn"
+                  onClick={sendCode}
+                  disabled={codeBusy || busy || cooldownRemaining > 0}
+                >
+                  {codeBusy
+                    ? '发送中…'
+                    : cooldownRemaining > 0
+                      ? `${cooldownRemaining}s 后重发`
+                      : normalizedEmail && sentTo === normalizedEmail
+                        ? '重新获取'
+                        : '获取验证码'}
+                </button>
+              </div>
+              {sentTo === normalizedEmail && normalizedEmail ? (
+                <p className="login-code-hint is-sent" role="status">验证码已发送至 {normalizedEmail}，10 分钟内有效</p>
+              ) : (
+                <p className="login-code-hint">需先获取邮箱验证码，6 位数字，10 分钟内有效</p>
+              )}
+            </div>
+          )}
           <label>
             <span>密码</span>
             <span className="login-pwd">
@@ -198,7 +301,7 @@ export default function LoginSheet() {
           <p className="login-foot">当前已登录：{user.name}</p>
         ) : (
           <p className="login-foot" title={API_BASE_URL}>
-            使用邮箱和密码登录；首次使用请切换到「注册」创建账号，普通账号即可创建自己的角色卡。
+            使用邮箱密码登录；注册需填写邮箱验证码，验证通过后即可创建账号。
           </p>
         )}
       </div>

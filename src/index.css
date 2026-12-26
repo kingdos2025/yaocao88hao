@@ -1838,6 +1838,30 @@ textarea {
 .login-form input:focus { border-color: var(--app-primary); box-shadow: 0 0 0 3px rgba(157, 134, 253, 0.14); }
 .login-form input::placeholder { color: var(--app-text-tertiary); }
 
+.login-code-field { display: flex; flex-direction: column; gap: 6px; }
+.login-code-field > label { font-size: 12px; font-weight: 600; color: var(--app-text-secondary); }
+.login-code-row { display: flex; align-items: stretch; gap: 8px; }
+.login-code-row input { flex: 1; min-width: 0; letter-spacing: 0.16em; font-variant-numeric: tabular-nums; }
+.login-code-row input::placeholder { letter-spacing: normal; font-variant-numeric: normal; }
+.login-code-btn {
+  flex: 0 0 auto;
+  min-width: 108px;
+  padding: 0 12px;
+  border: 1px solid rgba(157, 134, 253, 0.45);
+  border-radius: 10px;
+  background: rgba(157, 134, 253, 0.12);
+  color: #c9bbff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+.login-code-btn:hover:not(:disabled) { background: rgba(157, 134, 253, 0.2); border-color: var(--app-primary); }
+.login-code-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.login-code-hint { margin: 0; font-size: 11px; line-height: 1.5; color: var(--app-text-tertiary); word-break: break-all; }
+.login-code-hint.is-sent { color: #8fe3b0; }
+
 .login-pwd { position: relative; display: block; }
 .login-pwd input { padding-right: 40px; }
 .login-pwd button {

@@ -82,6 +82,11 @@ export function AuthProvider({ children }) {
     return mapped
   }, [])
 
+  const sendRegisterCode = useCallback(async (email) => {
+    setError(null)
+    return authApi.sendRegisterCode(email)
+  }, [])
+
   const logout = useCallback(async () => {
     try {
       await authApi.logout()
@@ -102,10 +107,11 @@ export function AuthProvider({ children }) {
       error,
       login,
       register,
+      sendRegisterCode,
       logout,
       refresh,
     }),
-    [user, token, loading, error, login, register, logout, refresh],
+    [user, token, loading, error, login, register, sendRegisterCode, logout, refresh],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

@@ -34,6 +34,9 @@ function charactersPageOf(result, page, perPage) {
 export const authApi = {
   login: (email, password) =>
     post('/auth/login', { email, password }, { auth: false }),
+  /** 发送邮箱注册验证码（6 位数字，10 分钟有效；同邮箱 60 秒内不可重发） */
+  sendRegisterCode: (email) =>
+    post('/auth/register/code', { email }, { auth: false, timeout: 40_000 }),
   register: (payload) => post('/auth/register', payload, { auth: false }),
   logout: () => post('/auth/logout'),
   me: (options) => get('/auth/me', options),

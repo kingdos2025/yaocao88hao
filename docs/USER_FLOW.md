@@ -6,7 +6,7 @@
 
 | 环节 | 用户可做的事 | 关键接口 |
 | --- | --- | --- |
-| 登录 / 注册 | 邮箱密码登录、注册；不再在登录面板展示演示账号密码；已有 token 但 `/auth/me` 网络失败时提供“重试连接 / 重新登录”门禁，不再白屏 | `POST /auth/login`、`POST /auth/register`、`GET /auth/me` |
+| 登录 / 注册 | 邮箱密码登录；**注册必须完成邮箱验证码校验**（发送验证码、60 秒重发倒计时、6 位数字校验，验证通过后自动登录）；不再在登录面板展示演示账号密码；已有 token 但 `/auth/me` 网络失败时提供“重试连接 / 重新登录”门禁，不再白屏 | `POST /auth/register/code`、`POST /auth/register`（必填 `code`）、`POST /auth/login`、`GET /auth/me` |
 | 选卡 | 游客可看公开已发布角色；登录后自己的草稿与已发布角色均可进入对话；首页五个频道与搜索结果按每页 24 条**滚动预加载下一页**（加载中 / 到底 / 重试状态） | `GET /public/characters`、`GET /characters`（`page`、`per_page`、频道筛选/排序参数） |
 | 充值（先接 USDT） | 选套餐 → 创建订单 → 复制 TRC-20 收款地址与应付金额 → 转账后提交 TxID → 后端向链上核验 → 自动开通会员并发放赠送钻石；支持“我的订单 / 继续支付 / 取消订单” | `GET /payment-options`、`POST /orders`、`POST /orders/{id}/submit-tx`、`POST /orders/{id}/cancel`、`GET /orders`、`GET /orders/{id}` |
 | 任务 | 真实任务列表 / 每日聊天进度 / 北京时间重置倒计时 / 签到 / 领取奖励 / “去完成”行动入口；已完成任务可折叠展开；错误可重试 | `GET /tasks`、`POST /tasks/sign-in`、`POST /tasks/{id}/claim`、`GET /tasks/{id}/progress` |
@@ -16,6 +16,14 @@
 | 对话楼层定位条 | 对话窗口右侧悬浮刻度导航（类似 DeepSeek 网页版）：每个助手回复楼层（含初始欢迎语）一个短横线刻度，当前阅读楼层为更宽的紫色高亮条；点击刻度平滑滚动到对应楼层，滚动时自动更新当前楼层并支持底部规则；只有 1 个楼层时隐藏，楼层多时定位条自身可滚动 | 前端本地计算（无新增接口） |
 | AI 生图 / 生语音 | 对话页“AI 创作”底部抽屉：生成配图（模型 / 比例 / 提示词优化）与生成语音（音色 / TTS 模型 / 语速 / 格式），使用后台图片/TTS 连接与 `/media/options` 下发的选项，生成结果即时展示；AI 回复气泡的“朗读”使用 `resolveApiAsset` 拼接后端媒体 URL，修复跨源 404 | `GET /media/options`、`POST /images/generate`、`POST /voices/generate`、`GET /media/voices/{file}` |
 | 用户级角色创建 | 所有已登录用户都可以在工作室创建 / 编辑 / 删除自己的角色卡；编辑页支持回填、标签同步、本地封面图片上传（≤8MB，JPG/PNG/WebP/GIF）、草稿 / 仅链接可见 / 私密 / 公开可见性；发布前校验名称、至少 32 字创作者备注、描述或开场白；发布保留所选可见性，不再强制 public；草稿仅自己可见，同租户他人不能读写 / 编辑 / 发布别人的私密角色 | `POST /uploads/image`、`POST /characters`、`PUT /characters/{id}`、`POST /characters/{id}/publish`、`POST /characters/{id}/unpublish`、`DELETE /characters/{id}` |
+
+### 注册邮箱验证码（2026-12-26）
+
+- 登录面板切到「注册」后出现「邮箱验证码」一栏：填写邮箱 → 点击「获取验证码」→ 收到 6 位数字邮件后填入，再填写昵称、密码（可选邀请码）提交。邮箱未填写或格式不对时给出提示；验证码只能输入 6 位数字。
+- 发送成功后按钮显示「`N`s 后重发」倒计时（默认 60 秒），输入框下方显示验证码已发送到的邮箱，10 分钟内有效；修改邮箱后倒计时与提示只对原邮箱生效，改为新邮箱可立即重新获取。后端返回 429 时会读取 `data.retry_after` 同步倒计时。
+- 前端提交注册时若验证码不是 6 位数字会直接提示「请输入 6 位邮箱验证码」；后端校验失败会返回具体原因（验证码不正确 / 已过期 / 错误次数过多 / 请先获取验证码）。
+- 后端新增 `POST /api/v1/auth/register/code`（body `{ email }`，返回 `{ expires_in, resend_after }`），注册接口 `POST /api/v1/auth/register` 新增必填 `code`。规则：6 位数字、10 分钟有效、60 秒冷却、同一验证码最多输错 5 次、重发后旧码失效、验证码一次性使用；同一邮箱每天最多 10 次、同一 IP 每小时最多 20 次。验证通过后写入 `users.email_verified_at` 并自动登录。
+- **上线依赖真实 SMTP**：后端 `MAIL_*` 未配置为可发信通道时，发送验证码接口返回 503「邮件服务尚未配置，暂时无法发送验证码，请联系管理员」，前端会在登录面板原样展示该错误；配置 `MAIL_MAILER=smtp` 等变量后即可正常收到邮件（示例见后端 `.env.example`）。
 
 ## 2. USDT (TRC-20) 充值：后台配置与规则
 
