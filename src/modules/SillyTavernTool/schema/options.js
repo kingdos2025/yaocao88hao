@@ -8,11 +8,12 @@ export const PROVIDERS = [
   { value: 'anthropic', label: 'Anthropic' },
   { value: 'gemini', label: 'Google Gemini' },
   { value: 'opencode', label: 'OpenCode (opencode.ai)' },
+  { value: 'rbq', label: 'RBQ · 绒布球' },
   { value: 'custom', label: 'Custom · OpenAI 兼容' },
 ]
 
-/** 生图 / TTS 模型连接：后端目前仅接入 MiniMax 多模态接口 */
-export const MEDIA_PROVIDERS = [{ value: 'minimax', label: 'MiniMax' }]
+/** 服务商接口驱动（与后端 api_providers.driver 一致） */
+export const PROVIDER_DRIVERS = PROVIDERS
 
 export const CONNECTION_STATUS = [
   { value: 'active', label: '启用' },

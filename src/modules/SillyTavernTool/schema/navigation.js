@@ -46,6 +46,7 @@ export const WORKBENCH_GROUPS = [
       resourceItem('characters', { label: '角色卡管理', group: '核心配置' }),
       resourceItem('worldbooks', { label: '世界书管理', group: '核心配置' }),
       resourceItem('presets', { label: '预设管理', group: '核心配置' }),
+      resourceItem('providers', { label: '服务商管理', group: '核心配置' }),
       resourceItem('connections', { label: '对话模型管理', group: '核心配置' }),
       resourceItem('image-models', { label: '生图模型管理', group: '核心配置' }),
       resourceItem('tts-models', { label: 'TTS模型管理', group: '核心配置' }),
@@ -113,6 +114,7 @@ export const CORE_SECTION_KEYS = [
   'characters',
   'worldbooks',
   'presets',
+  'providers',
   'connections',
   'image-models',
   'tts-models',
@@ -125,12 +127,16 @@ export const CORE_SECTION_KEYS = [
  * - 世界书条目、钱包流水等子查询由对应面板自行加载。
  */
 export const RESOURCE_DEPENDENCIES = {
+  connections: ['providers'],
+  'image-models': ['providers'],
+  'tts-models': ['providers'],
   presets: ['connections'],
   characters: ['presets', 'worldbooks'],
   users: ['tenants'],
 }
 
 const OVERVIEW_RESOURCE_KEYS = [
+  'providers',
   'connections',
   'image-models',
   'tts-models',

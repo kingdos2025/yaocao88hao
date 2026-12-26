@@ -129,7 +129,8 @@ export const WALLET_ADJUST_FIELDS = [
 
 /* ----------------------------- 字段 / 选项展示辅助 ----------------------------- */
 
-export function optionsForField(field, ctx = {}) {
+export function optionsForField(field, ctx = {}, values = {}) {
+  if (typeof field.options === 'function') return field.options(ctx, values)
   if (Array.isArray(field.options)) return field.options
   if (field.relation) {
     const items = Array.isArray(ctx[field.relation]) ? ctx[field.relation] : []

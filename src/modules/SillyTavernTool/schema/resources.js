@@ -7,12 +7,13 @@ import {
   MessageSquareText,
   Puzzle,
   ReceiptText,
+  Server,
   SlidersHorizontal,
   Tags,
   Users,
   Volume2,
 } from 'lucide-react'
-import { image, json, number, relation, select, text, textarea, toggle } from './fields'
+import { image, json, number, optionLabel, relation, select, text, textarea, toggle } from './fields'
 import {
   BILLING_PURPOSES,
   BILLING_STATUSES,
@@ -21,10 +22,10 @@ import {
   CHARACTER_STATUS,
   CHARACTER_VISIBILITY,
   CONNECTION_STATUS,
-  MEDIA_PROVIDERS,
   PAYMENT_DRIVERS,
   PLUGIN_SOURCES,
   PROMPT_TYPES,
+  PROVIDER_DRIVERS,
   PROVIDERS,
   REWARD_ASSETS,
   ROLES,
@@ -58,21 +59,36 @@ const API_KEY_FIELD = {
   help: '仅写入后端并加密保存，接口不会回显。编辑时留空表示保持现有密钥不变。',
 }
 
+/** 只读取当前所选服务商、当前模型类型的目录，三类列表互不混用。 */
+const providerModelOptions = (modelType) => (ctx, values) => {
+  const provider = (ctx.providers || []).find(
+    (item) => String(item.id) === String(values.api_provider_id || ''),
+  )
+  if (!provider) return []
+  const catalog = provider.models?.[modelType]
+  if (Array.isArray(catalog)) {
+    return catalog
+      .filter((item) => item.is_available !== false)
+      .map((item) => ({
+        value: item.model_id,
+        label:
+          item.label && item.label !== item.model_id
+            ? `${item.model_id} · ${item.label}`
+            : item.model_id,
+      }))
+  }
+  return []
+}
+
 const connectionResource = ({
   key,
   label,
   icon,
   description,
-  providers,
+  modelType,
   namePlaceholder,
-  basePlaceholder,
-  baseHelp,
-  modelPlaceholder,
-  modelHelp,
   pricingFields = [],
   pricingColumns = [],
-  beforeKeyFields = [],
-  afterKeyFields = [],
   formHint,
 }) => ({
   key,
@@ -82,28 +98,35 @@ const connectionResource = ({
   testable: true,
   description,
   fields: [
-    text('name', '连接名称', { required: true, placeholder: namePlaceholder }),
-    select('provider', '服务商', providers, { required: true, default: providers[0].value }),
+    text('name', '模型名称', { required: true, placeholder: namePlaceholder }),
+    relation('api_provider_id', '服务商', 'providers', {
+      required: true,
+      placeholder: '请选择服务商',
+      resetOnChange: ['default_model'],
+      relationLabelFn: (provider) =>
+        `${provider.name} · ${optionLabel(PROVIDERS, provider.driver)}${provider.status === 'active' ? '' : '（服务商已停用）'}`,
+      help: '服务商地址、API Key 和可用模型目录统一在「服务商管理」维护。',
+    }),
     select('status', '状态', CONNECTION_STATUS, { default: 'active' }),
     number('priority', '优先级', { default: 100, help: '数值越小越优先' }),
-    text('base_url', 'Base URL', {
+    select('default_model', '上游模型', null, {
+      required: true,
       full: true,
-      placeholder: basePlaceholder,
-      help: baseHelp,
-    }),
-    text('default_model', '默认模型', {
-      placeholder: modelPlaceholder,
-      help: modelHelp,
+      placeholder: '请先选择服务商',
+      options: providerModelOptions(modelType),
+      help:
+        modelType === 'chat'
+          ? '这里只列出所选服务商的对话模型目录；不会混入图片或语音模型。'
+          : modelType === 'image'
+            ? '这里只列出所选服务商的图片模型目录；不会混入对话或语音模型。'
+            : '这里只列出所选服务商的语音模型目录；不会混入对话或图片模型。',
     }),
     ...pricingFields,
-    ...beforeKeyFields,
-    API_KEY_FIELD,
-    ...afterKeyFields,
   ],
   columns: [
-    { key: 'name', label: '名称', primary: true, sub: 'base_url' },
-    { key: 'provider', label: '服务商', options: providers },
-    { key: 'default_model', label: '默认模型' },
+    { key: 'name', label: '名称', primary: true, sub: 'provider_name' },
+    { key: 'provider', label: '服务商', options: PROVIDERS },
+    { key: 'default_model', label: '模型' },
     { key: 'status', label: '状态', badge: true, options: CONNECTION_STATUS },
     { key: 'has_api_key', label: '密钥', boolLabels: ['未配置', '已配置'], badge: true },
     { key: 'priority', label: '优先级' },
@@ -113,17 +136,90 @@ const connectionResource = ({
 })
 
 export const RESOURCES = {
+  providers: {
+    key: 'providers',
+    label: 'AI 服务商',
+    singular: '服务商',
+    icon: Server,
+    testable: true,
+    description: '集中管理服务商账号、各类型 API 地址与加密 Key，并维护可添加的对话 / 图片 / 语音模型目录；模型条目只从这里已登记的模型中选择。',
+    fields: [
+      text('name', '服务商名称', { required: true, placeholder: '例如：RBQ · 绒布球' }),
+      select('driver', '接口驱动', PROVIDER_DRIVERS, {
+        required: true,
+        default: 'custom',
+        help: '决定调用协议；RBQ / MiniMax / OpenAI 兼容等不同驱动对应各自接口格式。',
+      }),
+      select('status', '服务商状态', CONNECTION_STATUS, {
+        default: 'active',
+        help: '停用后，该服务商下的所有模型都不可用于新调用。',
+      }),
+      text('base_url', '服务商根地址 Base URL', {
+        full: true,
+        placeholder: '例如：https://gnai.rbq.my',
+        help: '保存服务商根地址；不同模型类型使用的 Base URL 可在下方分别覆盖。',
+      }),
+      text('chat_base_url', '对话 Base URL', {
+        placeholder: '可选，例如 https://gnai.rbq.my/v1',
+        help: '仅对话模型使用；留空回退服务商根地址。',
+      }),
+      text('image_base_url', '生图 Base URL', {
+        placeholder: '可选；留空回退根地址',
+        help: '仅图片模型使用，不会用于对话或语音。',
+      }),
+      text('tts_base_url', '语音 Base URL', {
+        placeholder: '可选；留空回退根地址',
+        help: '仅语音模型使用，不会用于对话或图片。',
+      }),
+      {
+        name: 'chat_models',
+        label: '对话模型目录',
+        type: 'tags',
+        full: true,
+        placeholder: '用逗号或换行分隔，例如 gemini-4-carbon, deepseek-v4.1-flash',
+        help: '只出现在新增对话模型的下拉列表；不会混入图片或语音列表。添加模型时从这里选择，不要为每个模型重复配置服务商或 Key。',
+      },
+      {
+        name: 'image_models',
+        label: '图片模型目录',
+        type: 'tags',
+        full: true,
+        placeholder: '用逗号或换行分隔，例如 nai-diffusion-5-full, image-01',
+        help: '只出现在新增生图模型的下拉列表，与对话 / 语音目录相互独立。',
+      },
+      {
+        name: 'tts_models',
+        label: '语音模型目录',
+        type: 'tags',
+        full: true,
+        placeholder: '用逗号或换行分隔，例如 tts-1, tts-1-hd, speech-2.8-hd',
+        help: '只出现在新增 TTS / 语音模型的下拉列表，与对话 / 图片目录相互独立。',
+      },
+      API_KEY_FIELD,
+    ],
+    columns: [
+      { key: 'name', label: '服务商', primary: true, sub: 'base_url' },
+      { key: 'driver', label: '驱动', options: PROVIDER_DRIVERS },
+      { key: 'status', label: '状态', badge: true, options: CONNECTION_STATUS },
+      { key: 'has_api_key', label: 'Key', boolLabels: ['未配置', '已配置'], badge: true },
+      {
+        key: 'models_count',
+        label: '模型目录',
+        render: (item) =>
+          `对话 ${Number(item.models_count?.chat || 0)} · 图片 ${Number(item.models_count?.image || 0)} · 语音 ${Number(item.models_count?.tts || 0)}`,
+      },
+      { key: 'last_tested_at', label: '最近测试', date: true },
+    ],
+    formHint: '服务商信息与 API Key 只保存在服务商表；编辑时 Key 留空不会覆盖现有密钥。新增模型请前往对应的对话 / 生图 / TTS 模型管理，从该服务商相应类型的目录中选择。',
+  },
+
   connections: connectionResource({
     key: 'connections',
     label: '对话模型',
     icon: MessageSquareText,
-    description: '对话服务商、OpenAI 兼容 Base URL、加密 API Key、默认模型与输入 / 输出 token 收费价；供聊天、预设与翻译按量计费使用。',
-    providers: PROVIDERS,
-    namePlaceholder: '例如：MiniMax 对话',
-    basePlaceholder: 'https://api.openai.com/v1',
-    baseHelp: 'OpenAI 兼容接口的根地址，不包含 /chat/completions。OpenCode 留空时自动使用 https://opencode.ai/inference/openai/v1',
-    modelPlaceholder: 'gpt-4o-mini',
-    modelHelp: 'OpenCode 留空时自动使用 minimax-m3（免费模型仅限 OpenCode 官方客户端调用）',
+    description: '从已配置服务商的对话模型目录中选择要售卖的模型，并维护输入 / 输出 token 收费价；只读取所选服务商的对话列表。',
+    modelType: 'chat',
+    namePlaceholder: '例如：DeepSeek V4.1（RBQ）',
     pricingFields: [
       number('input_price', '输入收费价（USD / 1M tokens）', {
         min: 0,
@@ -156,27 +252,16 @@ export const RESOURCES = {
       { key: 'output_price', label: '输出 /1M', render: (item) => usd(item.output_price) },
       { key: 'billing_enabled', label: '计费', badge: true, boolLabels: ['停用', '启用'] },
     ],
-    beforeKeyFields: [text('organization_id', 'Organization ID', { placeholder: '可选' })],
-    afterKeyFields: [
-      { name: 'proxy_password', label: '代理密码', type: 'password', placeholder: '可选，留空保持不变' },
-      toggle('reverse_proxy', '使用反向代理'),
-      json('headers', '自定义请求头（JSON）', { placeholder: '{ "X-Custom-Header": "value" }' }),
-      json('options', '扩展参数（JSON）', { placeholder: '{ "timeout": 60 }' }),
-    ],
-    formHint: '对话模型连接供聊天、翻译与预设使用；输入 / 输出收费价直接填写用户最终收费价（USD / 1M tokens），保存后立即同步到结算。API Key 只在提交时发送，编辑时留空不会覆盖已保存的密钥。',
+    formHint: '对话模型只用于聊天、翻译与预设。Base URL 和 API Key 来自所选服务商；收费价直接填写用户最终收费价（USD / 1M tokens），启用计费且状态启用时必填。',
   }),
 
   'image-models': connectionResource({
     key: 'image-models',
     label: '生图模型',
     icon: ImageIcon,
-    description: '图像生成服务商、加密 API Key、默认模型与每张图片收费价；供 AI 绘图使用，当前接入 MiniMax 多模态接口。',
-    providers: MEDIA_PROVIDERS,
-    namePlaceholder: '例如：MiniMax 生图',
-    basePlaceholder: 'https://api.minimaxi.com',
-    baseHelp: 'MiniMax 多模态接口根地址，不包含 /v1（留空自动使用 https://api.minimaxi.com）',
-    modelPlaceholder: 'image-01',
-    modelHelp: '默认使用 image-01；可选 image-01-live 等已开通模型（留空自动使用 image-01）',
+    description: '从服务商的图片模型目录中选择生图模型并维护每张售价；该下拉只读取图片模型，不会出现对话或语音模型。',
+    modelType: 'image',
+    namePlaceholder: '例如：NovelAI V5 Full（RBQ）',
     pricingFields: [
       number('unit_price', '每张图片收费价（USD / 张）', {
         min: 0,
@@ -190,20 +275,16 @@ export const RESOURCES = {
       { key: 'unit_price', label: '计费', render: (item) => (item.unit_price === null || item.unit_price === undefined || item.unit_price === '' ? '—' : `${usd(item.unit_price)} / 张`) },
       { key: 'billing_enabled', label: '状态', badge: true, boolLabels: ['停用', '启用'] },
     ],
-    formHint: 'AI 绘图优先使用已启用且优先级最高的生图模型连接；没有启用连接时回退服务端 MINIMAX_API_KEY。图片按成功张数 × 每张收费价结算（USD）。',
+    formHint: '生图模型只用于图像生成。Base URL 与 API Key 来自所选服务商；启用计费时按成功张数 × 每张收费价结算（USD）。',
   }),
 
   'tts-models': connectionResource({
     key: 'tts-models',
     label: 'TTS模型',
     icon: Volume2,
-    description: '语音合成服务商、加密 API Key、默认模型与按秒计费价；供语音合成与聊天朗读使用，当前接入 MiniMax 多模态接口。',
-    providers: MEDIA_PROVIDERS,
-    namePlaceholder: '例如：MiniMax 语音',
-    basePlaceholder: 'https://api.minimaxi.com',
-    baseHelp: 'MiniMax 多模态接口根地址，不包含 /v1（留空自动使用 https://api.minimaxi.com）',
-    modelPlaceholder: 'speech-2.8-hd',
-    modelHelp: '默认使用 speech-2.8-hd；可填 speech-2.8-turbo / speech-2.6-hd 等已开通模型（留空自动使用 speech-2.8-hd）',
+    description: '从服务商的语音模型目录中选择 TTS 模型并维护按秒计费价；该下拉只读取语音模型，不会出现对话或图片模型。',
+    modelType: 'tts',
+    namePlaceholder: '例如：标准实景（RBQ tts-1）',
     pricingFields: [
       number('unit_seconds', '计费时长（秒）', {
         min: 1,
@@ -231,7 +312,7 @@ export const RESOURCES = {
       },
       { key: 'billing_enabled', label: '状态', badge: true, boolLabels: ['停用', '启用'] },
     ],
-    formHint: '语音合成与聊天朗读优先使用已启用且优先级最高的 TTS模型连接；没有启用连接时回退服务端 MINIMAX_API_KEY。按实际生成音频时长折合计费秒数（例如每 10 秒收 $0.01，按实际秒数折算扣点）。',
+    formHint: '语音模型只用于 TTS 合成与聊天朗读。Base URL、API Key 来自所选服务商；按实际生成音频时长折合计费秒数，例如每 10 秒收 $0.01。',
   }),
 
   'billing-records': {

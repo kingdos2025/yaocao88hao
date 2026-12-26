@@ -23,6 +23,7 @@ import { OVERVIEW_KEY, RESOURCES, resourcesForSection } from './schema'
 
 /** 侧栏计数覆盖的资源（与审计板块 key 对齐后为 audits） */
 const COUNTED_RESOURCE_KEYS = [
+  'providers',
   'connections',
   'image-models',
   'tts-models',

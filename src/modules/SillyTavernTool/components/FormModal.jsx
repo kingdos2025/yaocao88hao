@@ -343,7 +343,7 @@ export default function FormModal({
                     </div>
                   )
                 } else if (field.type === 'select' || field.type === 'relation') {
-                  const options = optionsForField(field, ctx)
+                  const options = optionsForField(field, ctx, values)
                   const current = values[field.name] ?? ''
                   const showPlaceholder =
                     !field.required || Boolean(field.placeholder) || current === ''
@@ -352,7 +352,13 @@ export default function FormModal({
                       id={id}
                       className="stt-input stt-select"
                       value={current}
-                      onChange={(event) => setField(field.name, event.target.value)}
+                      onChange={(event) => {
+                        const next = event.target.value
+                        setField(field.name, next)
+                        for (const dependent of field.resetOnChange || []) {
+                          setField(dependent, '')
+                        }
+                      }}
                       aria-invalid={Boolean(error)}
                     >
                       {showPlaceholder ? (

@@ -6,6 +6,10 @@ import { get, post, put, del, itemsOf } from './client'
  * 所有 /admin/* 请求在后端由 EnsureAdmin 中间件再次校验管理员角色。
  */
 export const ADMIN_ENDPOINTS = {
+  providers: {
+    list: '/admin/api-providers',
+    crud: '/admin/api-providers',
+  },
   connections: {
     list: '/admin/api-connections',
     crud: '/admin/api-connections',
@@ -71,7 +75,12 @@ export const adminApi = {
   },
 
   /* ---- 资源专属动作 ---- */
-  testConnection: (id) => post(`/admin/api-connections/${id}/test`),
+  testConnection: (id, resourceKey = 'connections') =>
+    post(
+      resourceKey === 'providers'
+        ? `/admin/api-providers/${id}/test`
+        : `/admin/api-connections/${id}/test`,
+    ),
   togglePlugin: (id) => post(`/admin/plugins/${id}/toggle`),
   sendNotification: (payload) => post('/admin/notifications', payload),
   importCharacter: (payload) => post('/characters/import', payload),

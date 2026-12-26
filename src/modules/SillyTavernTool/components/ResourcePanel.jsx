@@ -410,7 +410,7 @@ export default function ResourcePanel({
                             onClick={() =>
                               runTask(
                                 `test:${item.id}`,
-                                () => sttApi.testConnection(item.id),
+                                () => sttApi.testConnection(item.id, resource.key),
                                 '连接正常',
                               )
                             }
