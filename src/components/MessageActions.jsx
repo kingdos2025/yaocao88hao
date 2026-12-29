@@ -96,12 +96,19 @@ export default function MessageActions({
   const image = latestCompleted(creations, 'image')
   const voice = latestCompleted(creations, 'voice')
 
-  const voices = Array.isArray(mediaOptions?.voices) ? mediaOptions.voices : []
+  // 不同服务商的音色不通用：按当前选中的 TTS 模型读取对应服务商的音色列表。
+  // 后端仍返回扁平的 voices 作为旧版兼容回退。
+  const ttsModels = Array.isArray(mediaOptions?.tts_models) ? mediaOptions.tts_models : []
+  const activeTtsModel = ttsModel && ttsModels.includes(ttsModel) ? ttsModel : (ttsModels[0] || '')
+  const voicesByModel = mediaOptions?.voices_by_model
+  const voices = activeTtsModel && Array.isArray(voicesByModel?.[activeTtsModel])
+    ? voicesByModel[activeTtsModel]
+    : (Array.isArray(mediaOptions?.voices) ? mediaOptions.voices : [])
   const pickVoice = () => {
-    if (defaultVoiceId && (!voices.length || voices.some((item) => item.id === defaultVoiceId))) {
+    if (defaultVoiceId && voices.some((item) => item.id === defaultVoiceId)) {
       return defaultVoiceId
     }
-    return voices[0]?.id || 'female-shaonv'
+    return voices[0]?.id || ''
   }
 
   const imageUrl = image
@@ -191,7 +198,7 @@ export default function MessageActions({
       autoPlayRef.current = true
       void run('voice', {
         voice_id: pickVoice(),
-        model: autoGenerate.ttsModel || ttsModel || undefined,
+        model: autoGenerate.ttsModel || activeTtsModel || undefined,
         format: 'mp3',
       }).then((created) => {
         if (created) setPlayTick((value) => value + 1)
@@ -305,7 +312,7 @@ export default function MessageActions({
       return
     }
     autoPlayRef.current = true
-    const created = await run('voice', { voice_id: pickVoice(), model: ttsModel || undefined, format: 'mp3' })
+    const created = await run('voice', { voice_id: pickVoice(), model: activeTtsModel || undefined, format: 'mp3' })
     if (created) setPlayTick((value) => value + 1)
     else autoPlayRef.current = false
   }
@@ -317,7 +324,7 @@ export default function MessageActions({
     autoPlayRef.current = true
     const created = await run('voice', {
       voice_id: voiceId,
-      model: voice?.model || ttsModel || undefined,
+      model: activeTtsModel || voice?.model || undefined,
       format: params.format || voice?.result?.format || 'mp3',
       speed: params.speed ?? 1,
       volume: params.volume ?? 1,
