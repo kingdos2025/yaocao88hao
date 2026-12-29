@@ -245,7 +245,10 @@ export const RESOURCES = {
         placeholder: '可选，留空按输入价',
         help: '上游返回缓存写入 tokens 时按此价计算；留空回退输入收费价。',
       }),
-      toggle('billing_enabled', '启用按量计费', { default: true }),
+      toggle('billing_enabled', '启用按量计费', {
+        default: true,
+        help: '必须打开并保存，填写的收费价才会生效；只填价格但关闭本开关时，前台调用会提示未配置启用的计费价格。',
+      }),
     ],
     pricingColumns: [
       { key: 'input_price', label: '输入 /1M', render: (item) => usd(item.input_price) },
@@ -269,7 +272,10 @@ export const RESOURCES = {
         placeholder: '例如 0.0035',
         help: '每成功生成 1 张图片向用户收取的 USD；按成功张数结算，直接填最终收费价。启用计费且连接启用时必填。',
       }),
-      toggle('billing_enabled', '启用按量计费', { default: true }),
+      toggle('billing_enabled', '启用按量计费', {
+        default: true,
+        help: '必须打开并保存，填写的收费价才会生效；只填价格但关闭本开关时，前台调用会提示未配置启用的计费价格。',
+      }),
     ],
     pricingColumns: [
       { key: 'unit_price', label: '计费', render: (item) => (item.unit_price === null || item.unit_price === undefined || item.unit_price === '' ? '—' : `${usd(item.unit_price)} / 张`) },
@@ -299,7 +305,10 @@ export const RESOURCES = {
         placeholder: '例如 0.01',
         help: '每个「计费时长」周期向用户收取的 USD。例如计费时长填 10 秒、此处填 0.01，即每 10 秒收 $0.01（约 $0.001/秒）；保存后按音频实际时长（毫秒）结算。',
       }),
-      toggle('billing_enabled', '启用按量计费', { default: true }),
+      toggle('billing_enabled', '启用按量计费', {
+        default: true,
+        help: '必须打开并保存，填写的收费价才会生效；只填价格但关闭本开关时，前台调用会提示未配置启用的计费价格。',
+      }),
     ],
     pricingColumns: [
       {
