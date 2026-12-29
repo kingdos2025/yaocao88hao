@@ -16,12 +16,11 @@ const isoTime = (value) => {
   return Number.isFinite(t) ? t : 0
 }
 
-/** 后端评分（0-5）→ 前端稀有度徽章 */
-const gradeOf = (rating) => {
-  const r = Number(rating) || 0
-  if (r >= 4.7) return 'SSR'
-  if (r >= 4) return 'SR'
-  return 'R'
+/** 后端角色卡评级 → 前端稀有度徽章；空值 = 无评级 */
+const GRADES = ['R', 'SR', 'SSR', 'UR']
+const gradeOf = (grade) => {
+  const value = String(grade || '').trim().toUpperCase()
+  return GRADES.includes(value) ? value : '无评级'
 }
 
 /**
@@ -49,15 +48,15 @@ export function mapCharacter(raw, index = 0) {
     id: raw.id,
     backendId: raw.id,
     title: raw.name || raw.slug || '未命名角色',
-    description: raw.description || raw.personality || '',
-    creatorNotes: raw.creator_notes || '',
+    // 用户端只展示独立字段 play_guide；角色卡提示词字段不会下发给非作者 / 非管理员。
+    playGuide: raw.play_guide || '',
     nsfw: Boolean(raw.nsfw),
     tags,
     creator: raw.creator_name || '官方',
     creatorId: raw.creator_id,
     popularity: shortNumber(likes || chats || favorites),
     hot,
-    grade: gradeOf(raw.rating),
+    grade: gradeOf(raw.grade),
     isNew: Boolean(createdAt && Date.now() - createdAt < 7 * 86_400_000),
     lead: raw.lead || 'female',
     createdAt,

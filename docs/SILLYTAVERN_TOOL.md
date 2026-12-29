@@ -20,7 +20,7 @@
 | 分组 | 菜单项 | 板块 key | 说明 |
 | --- | --- | --- | --- |
 | — | 项目总览 | `overview` | 核心配置、配置检查、最近操作 |
-| **核心配置** | **角色卡管理** | `characters` | Chara Card V3 全字段、发布状态、PNG / JSON 文件导入导出、封面 / 头像图片上传、列表封面缩略图 |
+| **核心配置** | **角色卡管理** | `characters` | Chara Card V3 全字段、发布状态、卡片评级（无评级 / R / SR / SSR / UR）、游玩攻略、PNG / JSON 文件导入导出、封面 / 头像图片上传、列表封面缩略图 |
 | **核心配置** | **世界书管理** | `worldbooks` | 世界书 CRUD + 条目（关键词、常驻、深度、概率）、封面图片上传、列表封面缩略图 |
 | **核心配置** | **预设管理** | `presets` | 生成参数、提示词编排、默认预设、绑定 API 连接 |
 | **核心配置** | **模型管理** | `connections` | 模型服务商、Base URL、加密 API Key、连通性测试 |
@@ -30,6 +30,7 @@
 | 内容与运营 | 成长任务 | `tasks` | 周期、触发方式、目标值、金币 / 钻石奖励 |
 | 内容与运营 | 支付渠道 | `payments` | Stripe / 支付宝 / 微信 / PayPal 等加密配置 |
 | 用户与系统 | 用户与钱包 | `users` | 角色 / 状态 / 租户 / 等级 + 钱包子页面（余额调整、流水、冲正） |
+| 用户与系统 | 对话管理 | `chats` | 查看用户 / 角色对话与消息，含软删除回收站，支持彻底删除（物理清除会话与消息） |
 | 用户与系统 | 发送通知 | `notifications` | 选择用户与渠道、预览、发送 |
 | 用户与系统 | 审计日志 | `audit` | 操作人、动作、对象、数据摘要、IP |
 
@@ -129,6 +130,7 @@ src/modules/SillyTavernTool/
 │  ├─ Dashboard.jsx              新总览页（核心卡片 / 配置检查 / 更多配置 / 最近操作）
 │  ├─ WorldBookEntriesPanel.jsx  世界书条目子页面
 │  ├─ UserWalletPanel.jsx        用户钱包：余额 / 调整 / 流水筛选 / 冲正
+│  ├─ ChatManagerPanel.jsx       对话管理：回收站筛选 / 搜索 / 分页 / 消息详情 / 彻底删除
 │  ├─ NotificationPanel.jsx      通知表单与预览
 │  └─ AuditPanel.jsx             审计日志列表
 ├─ sillytavern-tool.css          通用面板/表格/弹窗/子页面样式（.stt-*）
@@ -191,6 +193,26 @@ src/modules/SillyTavernTool/
 - 角色卡表单的 `language` 默认值改为 `zh`，避免空表单创建时向后端非空 `language` 列写入 `null`。
 
 实测（2026-12-19）：管理员上传两张封面并在角色卡（新增 → 列表封面 → 编辑回显 → 删除）、世界书（新增 → 替换封面 → 列表封面 → 删除）走通；未登录 401、普通用户 403、非法文件 / scope 422；390px 移动端弹窗无横向溢出。
+
+### 对话管理配套（2026-12-20 追加）
+
+- 用户侧 `DELETE /chats/{id}` 仍是软删除（`SoftDeletes`），保留在回收站供恢复 / 审计；管理台新增管理员专用接口（后端 `Admin\ChatController`，提交 `ac45663` 已推送 `main` 并自动部署）：
+  - `GET /api/v1/admin/chats`：分页查看全部会话（默认 `withTrashed`），支持 `trashed=with|without|only`、`user_id`、`character_id`、`status`、`search`（标题 / 用户昵称 / 邮箱 / 角色名 / 会话 ID）、`page`、`per_page`（≤100）；返回 `{ items, total, page, last_page, per_page }`，每项包含用户与角色摘要、实际消息数、软删除标记与 `deleted_at`。
+  - `GET /api/v1/admin/chats/{id}`：会话详情 + 最近最多 500 条消息（`messages_total` / `messages_truncated`）。
+  - `DELETE /api/v1/admin/chats/{id}`：在数据库事务内物理删除该会话全部 `chat_messages`（无软删除）并 `forceDelete()` 会话（绕过 `SoftDeletes`）；写审计 `chat.force_delete`（含 `messages_deleted` / `was_trashed`）并广播 `ResourceChanged('chat_sessions','delete')`。
+- 管理台新增 `chats` 板块与 `panels/ChatManagerPanel.jsx`：全部 / 正常 / 已删除标签、搜索、20 条分页、会话详情弹窗（用户 / 角色 / 状态 / 时间 / 消息气泡 / 思考过程折叠）与彻底删除二次确认（行内和详情底部均有入口）；`format.js` 注册审计动作「彻底删除对话」。
+- 用户侧聊天记录的「…」菜单同步修复：`/chat` 列表与对话页桌面侧栏的每条会话都可点击三个点弹出「删除对话」→ 二次确认（显示会话名、消息数、相对时间、会话 ID）→ `DELETE /chats/{id}`（软删除，可在管理台回收站查到并彻底删除）；删除当前会话会切到同角色其他会话 / 其他会话 / 聊天记录页，不会自动补建空会话；`/chat` 点击记录正文会带 `?session=` 打开对应会话。
+- 验证（2026-12-20）：管理员列表 / 详情 / 分页 / 三标签 / 搜索 / 正常与软删除会话彻底删除通过；清空后详情 404 且列表无记录；审计日志记录 `messages_deleted=1`、`was_trashed=true/false`；普通用户访问 403、未登录 401；390px 移动端列表无页面横向溢出、详情弹窗适配；测试临时会话已清理。
+
+### 角色卡评级、游玩攻略与提示词脱敏配套（2026-12-20 追加）
+
+- 新增迁移 `2026_12_20_180000_add_play_guide_to_characters_table.php`：`characters.play_guide`（longText nullable），与角色卡提示词 `description` 分离；线上已执行。**不自动回填旧 description**，避免把提示词展示给用户。
+- 新增迁移 `2026_12_20_190000_add_grade_to_characters_table.php`：`characters.grade`（string nullable；空 = 无评级，可选 `R / SR / SSR / UR`），并把旧 `rating`（0–5）按原前端规则回填一次（≥4.7 SSR / ≥4.0 SR / 其余 R，空值保持无评级）；线上已执行。
+- `CharacterResource`：普通登录用户 / 非作者只返回公开信息（含 `play_guide` / `grade`），`description`、`creator_notes`、`personality`、`scenario`、`first_mes`、`mes_example`、`system_prompt`、`post_history_instructions`、`alternate_greetings` 仅管理员与作者本人可见；`PublicCharacterResource` 去掉 `description`，新增 `play_guide` / `grade`；公开 / 登录列表搜索改为按名称 / `play_guide`（不再搜索提示词）。
+- `CharacterController`：新增 `play_guide` / `grade` 校验（`grade` nullable in `R,SR,SSR,UR`）；`grade` 仅管理员可写（普通用户 store/update 时忽略 grade，作者可编辑自己角色卡提示词与玩法攻略）；前端 `FormModal` 数字字段支持 `min / max` 属性与客户端范围校验。
+- 后台工作台角色卡表单新增「卡片评级」下拉选择（无评级 / R / SR / SSR / UR）与「游玩攻略（用户可见）」多行文本；角色列表新增「卡片评级」列（空值显示无评级）；提示词字段标注「仅后台与作者可见」。前端 `mappers.js` 改为读取 `raw.grade`（不兼容旧数字 rating 作为评级来源），`CharacterCard` 新增 UR 档位（tier 4）与无评级样式；`GradeBadge` 新增 UR / 无评级视觉。
+- 用户端：发现页卡片、对话页顶部说明区只读取 `play_guide`（label 改为「游玩攻略」），不再读取 `description` / `creator_notes`；作者工作室编辑页新增「游玩攻略」字段（可回填保存），并将「角色描述」「创作者备注」明确标注为提示词 / 内部字段。
+- 验证（2026-12-20）：提示词脱敏 / 游玩攻略配套 API 25/25、浏览器 14/14 通过；评级枚举改造另经 API 15/15（含旧数据回填、非法值 422、普通用户越权写被忽略）与浏览器 12/12（下拉选项顺序、UR 保存 / 回填 / 清空、UR 与无评级角标、旧 SSR 保持）通过；测试角色与会话已清理。
 
 ### 模型预设编辑器配套（2026-12-19 追加）
 

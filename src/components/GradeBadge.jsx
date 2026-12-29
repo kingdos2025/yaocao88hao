@@ -1,5 +1,5 @@
 /**
- * 稀有度角标：斜体衬线 + 渐变文字，覆盖 R / SR / SSR 三种描边质感。
+ * 稀有度角标：斜体衬线 + 渐变文字，覆盖 无评级 / R / SR / SSR / UR 五种质感。
  */
 export default function GradeBadge({ grade }) {
   return (

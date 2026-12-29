@@ -37,6 +37,10 @@ npm run build    # 产物在 dist/
 | `/profile` 及子路径 | 我的、会员、任务、大使、设置、排行榜 |
 | `/admin/sillytavern-tool` | 管理员工作台 |
 
+管理工作台的「对话管理」（`/admin/sillytavern-tool/chats`）可查看用户的角色对话与消息，并按「全部 / 正常 / 已删除」筛选；用户侧删除对话仅做软删除，管理员可在这里对单条会话执行彻底删除（物理清除会话及全部消息），详见 [`docs/SILLYTAVERN_TOOL.md`](docs/SILLYTAVERN_TOOL.md)。
+
+角色卡的提示词字段（`description` / `personality` / `scenario` / `first_mes` / `mes_example` / `system_prompt` / `post_history_instructions` / `alternate_greetings` / `creator_notes`）仅管理员与作者本人可见；用户端与游客只读取独立的 `play_guide`（游玩攻略）和公开元数据。卡片评级 `grade` 为分类枚举：**无评级 / R / SR / SSR / UR**，由管理后台工作台下拉编辑，详见 [`docs/SILLYTAVERN_TOOL.md`](docs/SILLYTAVERN_TOOL.md)。
+
 ## 对话思考状态
 
 发送消息后（`src/components/ChatView.jsx`）会立即在用户气泡下方显示“AI 正在思考中”占位，包含旋转圆环与三点动画；后端 `ChatController::relayUpstream` 通过 SSE `thinking`（`phase=waiting` / `reasoning`）通知等待与深度思考阶段，但不转发推理正文。超过 3 秒会显示已用时并提示可点击右下角停止；首个正文 token 到达后占位自动切换为流式回复。详见 [`docs/USER_FLOW.md`](docs/USER_FLOW.md) 第 4.2 节，截图 [`docs/screenshots/user-flow/11-thinking-indicator.png`](docs/screenshots/user-flow/11-thinking-indicator.png)。

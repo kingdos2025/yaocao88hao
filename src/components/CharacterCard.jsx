@@ -2,7 +2,8 @@ import { memo } from 'react'
 import { AtSign, Flame } from 'lucide-react'
 import GradeBadge from './GradeBadge'
 
-const tierOf = (grade) => (grade === 'SSR' ? 3 : grade === 'SR' ? 2 : 1)
+const TIER_BY_GRADE = { UR: 4, SSR: 3, SR: 2, R: 1 }
+const tierOf = (grade) => TIER_BY_GRADE[grade] || 0
 
 function CharacterCard({ char, onOpen }) {
   return (
@@ -26,7 +27,7 @@ function CharacterCard({ char, onOpen }) {
 
       <div className="cc-overlay">
         <h3 className="cc-name">{char.title}</h3>
-        <p className="cc-desc">{char.description}</p>
+        {char.playGuide ? <p className="cc-desc">{char.playGuide}</p> : null}
 
         <div className="cc-tags">
           {char.tags.slice(0, 4).map((tag) => (

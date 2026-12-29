@@ -190,6 +190,34 @@ export const mediaApi = {
   generateVoice: (payload) => post('/voices/generate', payload, { timeout: 90_000 }),
 }
 
+/* --------------------------- AI 创作工作台 --------------------------- */
+export const outfitsApi = {
+  list: (query = {}) => get('/outfits', { query }),
+  create: (payload) => post('/outfits', payload),
+  update: (id, payload) => put(`/outfits/${id}`, payload),
+  remove: (id) => del(`/outfits/${id}`),
+}
+
+export const chatOutfitApi = {
+  get: (chatId) => get(`/chats/${chatId}/outfit`),
+  update: (chatId, payload) => put(`/chats/${chatId}/outfit`, payload),
+}
+
+export const creativeApi = {
+  listByMessage: (messageId) =>
+    get('/creative-runs', { query: { message_id: messageId } }),
+  create: (chatId, messageId, payload) =>
+    post(`/chats/${chatId}/messages/${messageId}/creative-runs`, payload),
+  show: (runId) => get(`/creative-runs/${runId}`),
+  generate: (runId, itemIds = null) =>
+    post(`/creative-runs/${runId}/generate`, itemIds?.length ? { item_ids: itemIds } : {}),
+  updateItem: (itemId, payload) => patch(`/creative-items/${itemId}`, payload),
+  cancel: (runId) => post(`/creative-runs/${runId}/cancel`, {}),
+  voiceBinding: (characterId) => get(`/characters/${characterId}/voice`),
+  updateVoiceBinding: (characterId, payload) =>
+    put(`/characters/${characterId}/voice`, payload),
+}
+
 /* --------------------------- 大使中心 / 偏好设置 --------------------------- */
 export const ambassadorApi = {
   stats: () => get('/ambassador/stats'),

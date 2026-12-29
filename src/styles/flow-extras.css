@@ -71,14 +71,68 @@
   background: rgba(157, 134, 253, 0.12);
   color: var(--app-primary-light);
 }
-.chat-model-label {
-  color: var(--app-text-tertiary);
-  font-size: 11px;
-}
 .chat-model-warn {
   margin-left: auto;
   color: #fbbf77;
   font-size: 11px;
+}
+.chat-actions-trigger {
+  gap: 4px;
+}
+.chat-actions-trigger[aria-expanded='true'] {
+  border-color: var(--app-primary);
+  color: var(--app-text);
+}
+.chat-actions-chevron {
+  opacity: 0.7;
+  transition: transform 0.15s ease;
+}
+.chat-actions-trigger[aria-expanded='true'] .chat-actions-chevron {
+  transform: rotate(180deg);
+}
+.chat-actions-menu {
+  position: fixed;
+  z-index: 5000;
+  width: 188px;
+  padding: 5px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: #1a162e;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  animation: chat-session-menu-in 0.12s ease-out;
+}
+.chat-action-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--app-text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.chat-action-item svg {
+  flex-shrink: 0;
+}
+.chat-action-item:hover:not(:disabled),
+.chat-action-item:focus-visible {
+  background: var(--app-hover);
+  color: var(--app-text);
+  outline: none;
+}
+.chat-action-item:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.chat-actions-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--app-divider);
 }
 .chat-thinking {
   display: flex;
@@ -1679,19 +1733,6 @@
 /* ==================================================================
  * 多人设：对话设置「我的人设」列表 / 编辑器
  * ================================================================== */
-.chat-persona-label {
-  max-width: 220px;
-  overflow: hidden;
-  color: var(--app-text-tertiary);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chat-model-row {
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-
 .cs-persona-head {
   gap: 8px;
 }
@@ -2277,6 +2318,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .chat-actions-chevron {
+    transition: none;
+  }
+  .chat-actions-menu,
   .chat-session-menu,
   .chat-delete-backdrop,
   .chat-delete-dialog,

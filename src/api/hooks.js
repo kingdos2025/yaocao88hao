@@ -308,6 +308,24 @@ export function useChatSessions() {
   })
 }
 
+/**
+ * 删除自己的会话（后端为软删除）：确认成功后立即从会话列表缓存移除，
+ * 再失效重拉，保证聊天记录页与对话侧栏同步更新。
+ */
+export function useDeleteChatSession() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id) => chatsApi.remove(id),
+    onSuccess: (_data, id) => {
+      queryClient.setQueryData(queryKeys.chats, (old) =>
+        Array.isArray(old) ? old.filter((item) => String(item.id) !== String(id)) : old,
+      )
+      queryClient.removeQueries({ queryKey: queryKeys.chatMessages(id) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.chats })
+    },
+  })
+}
+
 /** 当前用户可用的对话模型 / 预设 / 世界书 / 我的人设 */
 export function useChatOptions() {
   const { isAuthenticated } = useAuth()

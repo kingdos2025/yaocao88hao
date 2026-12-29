@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
   Loader2,
-  MoreHorizontal,
   Plus,
   RefreshCw,
   RotateCcw,
   Send,
   Sparkles,
   Square,
-  Undo2,
   Wifi,
   WifiOff,
 } from 'lucide-react'
@@ -18,6 +18,8 @@ import { useRafStream } from '../stream/useRafStream'
 import StreamingMarkdown from './StreamingMarkdown'
 import ChatSettingsSheet from './ChatSettingsSheet'
 import MessageActions from './MessageActions'
+import ChatSessionActions from './ChatSessionActions'
+import ChatActionMenu from './ChatActionMenu'
 import { navigate } from '../router'
 import { presetPrompts } from '../content/uiDefaults'
 import { usePersistentState } from '../hooks/usePersistentState'
@@ -99,6 +101,7 @@ export default function ChatView({ char, onBack }) {
   const [creatingChat, setCreatingChat] = useState(false)
   const [retryTick, setRetryTick] = useState(0)
   const creatingRef = useRef(false)
+  const suppressEnsureRef = useRef(null)
 
   const session = useMemo(() => {
     const fromList = sessions.find((item) => String(item.id) === String(sessionId))
@@ -107,10 +110,18 @@ export default function ChatView({ char, onBack }) {
     return null
   }, [sessions, sessionId, fallbackSession])
 
+  useEffect(() => {
+    const suppressed = suppressEnsureRef.current
+    if (suppressed && session && String(session.id) !== String(suppressed.deletedId)) {
+      suppressEnsureRef.current = null
+    }
+  }, [session])
+
   // 确保当前角色至少有一个会话；没有则自动创建（带角色开场白）
   useEffect(() => {
     if (session) return
     if (sessionsError) return
+    if (suppressEnsureRef.current?.characterId === String(characterId)) return
     if (sessionsLoading || creatingRef.current) return
     const existing = sessions.find((item) => String(item.characterId) === String(characterId))
     if (existing) {
@@ -616,6 +627,43 @@ export default function ChatView({ char, onBack }) {
     if (item.characterId != null) navigate(`/chat/${item.characterId}?session=${item.id}`)
   }
 
+  const handleSessionDeleted = (deleted) => {
+    if (!deleted?.id) return
+    if (fallbackSession && String(fallbackSession.id) === String(deleted.id)) {
+      setFallbackSession(null)
+    }
+    if (String(deleted.id) !== String(sessionId)) return
+
+    // 当前正在查看的会话被删除：阻止自动补建空会话，优先切到同角色的其他会话，
+    // 其次切到任意其他会话，没有任何会话时回到聊天记录列表。
+    suppressEnsureRef.current = {
+      characterId: String(characterId),
+      deletedId: String(deleted.id),
+    }
+    // 使用查询缓存中的最新会话列表，避免闭包里包含本次之前已删除的会话。
+    const cachedSessions = queryClient.getQueryData(queryKeys.chats)
+    const latestSessions = Array.isArray(cachedSessions) ? cachedSessions : sessions
+    const remaining = latestSessions.filter((item) => String(item.id) !== String(deleted.id))
+    const sameCharacter = remaining.find(
+      (item) => String(item.characterId) === String(characterId),
+    )
+    if (sameCharacter) {
+      setSessionId(String(sameCharacter.id))
+      window.history.replaceState(
+        null,
+        '',
+        `/chat/${characterId}?session=${sameCharacter.id}`,
+      )
+      return
+    }
+    const next = remaining[0]
+    if (next?.characterId != null) {
+      navigate(`/chat/${next.characterId}?session=${next.id}`)
+      return
+    }
+    navigate('/chat')
+  }
+
   const saveSettings = async (sessionPatch, personaPatch) => {
     if (!sessionId || savingSettings) return
     setSavingSettings(true)
@@ -644,7 +692,8 @@ export default function ChatView({ char, onBack }) {
   const meta = STATUS_META[status] || STATUS_META.disconnected
   const { Icon: StatusIcon } = meta
   const displayError = error || (messagesError && !(serverMessages || []).length ? messagesError.message : null)
-  const notesText = char.creatorNotes || char.description || ''
+  // 用户端只展示独立的游玩攻略字段，不读取角色卡提示词（description / creator_notes 等）。
+  const notesText = char.playGuide || ''
   const hasUserMessages = (serverMessages || []).some((m) => m.role === 'user')
   const hasAssistantMessages = (serverMessages || []).some((m) => m.role === 'assistant')
   const lastAssistant = [...(serverMessages || [])].reverse().find((m) => m.role === 'assistant')
@@ -658,14 +707,6 @@ export default function ChatView({ char, onBack }) {
   const currentFloorId = floorMarkers.some((floor) => floor.id === activeFloorId)
     ? activeFloorId
     : (floorMarkers[floorMarkers.length - 1]?.id || null)
-  const personaOptions = Array.isArray(chatOptions?.personas) ? chatOptions.personas : []
-  const sessionPersonaId = session?.context?.persona_id || null
-  const currentPersona = personaOptions.find((item) => item.id === sessionPersonaId)
-    || personaOptions.find((item) => item.id === chatOptions?.active_persona_id)
-    || chatOptions?.persona
-    || null
-  const currentPersonaLabel = (currentPersona?.name || '').trim() || '账号昵称'
-
   const archive = useMemo(() => {
     const list = [...sessions]
     if (fallbackSession && !list.some((item) => String(item.id) === String(fallbackSession.id))) {
@@ -722,24 +763,32 @@ export default function ChatView({ char, onBack }) {
           {archive.map((item) => {
             const isActive = String(item.id) === String(sessionId)
             return (
-              <button
-                type="button"
+              <div
                 key={item.id}
                 className={`archive-item${isActive ? ' is-active' : ''}`}
-                onClick={() => switchSession(item)}
               >
-                <img src={item.image} alt="" className="archive-avatar" />
-                <span className="archive-text">
-                  <span className="archive-top">
-                    <b>{item.characterName || item.title}</b>
-                    <small>{item.time}</small>
+                <button
+                  type="button"
+                  className="archive-item-main"
+                  onClick={() => switchSession(item)}
+                  aria-current={isActive ? 'true' : undefined}
+                >
+                  <img src={item.image} alt="" className="archive-avatar" />
+                  <span className="archive-text">
+                    <span className="archive-top">
+                      <b>{item.characterName || item.title}</b>
+                      <small>{item.time}</small>
+                    </span>
+                    <span className="archive-preview">{item.preview}</span>
                   </span>
-                  <span className="archive-preview">{item.preview}</span>
-                </span>
-                <span className="archive-more" aria-hidden="true">
-                  <MoreHorizontal size={16} />
-                </span>
-              </button>
+                </button>
+                <ChatSessionActions
+                  session={item}
+                  onDeleted={handleSessionDeleted}
+                  displayName={item.characterName || item.title || `会话 #${item.id}`}
+                  menuLabel={`更多操作：${item.characterName || item.title || `会话 #${item.id}`}`}
+                />
+              </div>
             )
           })}
           {!archive.length ? <p className="chat-archive-empty">还没有对话记录</p> : null}
@@ -765,23 +814,35 @@ export default function ChatView({ char, onBack }) {
           </span>
         </header>
 
-        {/* 创作者备注（没有备注时回退角色简介） */}
+        {/* 游玩攻略（来自 characters.play_guide，仅用户可见的安全字段） */}
         {notesText ? (
           <section className={`chat-notes${notesOpen ? ' is-open' : ''}`}>
             <div className="chat-notes-head">
               <span className="chat-notes-avatar">{(char.creator || '创').slice(0, 1)}</span>
               <b>{char.creator || '创作者'}</b>
-              <span className="chat-notes-tag">{char.creatorNotes ? '创作者备注' : '角色简介'}</span>
+              <button
+                type="button"
+                className="chat-notes-toggle"
+                onClick={() => setNotesOpen((value) => !value)}
+                aria-expanded={notesOpen}
+                aria-controls="chat-notes-desc"
+                aria-label={notesOpen ? '收起游玩攻略' : '展开游玩攻略'}
+                title={notesOpen ? '收起游玩攻略' : '展开游玩攻略'}
+              >
+                {notesOpen ? (
+                  <ChevronUp size={15} aria-hidden="true" />
+                ) : (
+                  <ChevronDown size={15} aria-hidden="true" />
+                )}
+              </button>
+              <span className="chat-notes-tag">游玩攻略</span>
             </div>
-            <p className={`chat-notes-desc${notesOpen ? '' : ' is-clamped'}`}>{notesText}</p>
-            <button
-              type="button"
-              className="chat-notes-toggle"
-              onClick={() => setNotesOpen((value) => !value)}
-              aria-expanded={notesOpen}
+            <p
+              id="chat-notes-desc"
+              className={`chat-notes-desc${notesOpen ? '' : ' is-clamped'}`}
             >
-              {notesOpen ? '收起' : '展开更多'}
-            </button>
+              {notesText}
+            </p>
           </section>
         ) : null}
 
@@ -845,6 +906,8 @@ export default function ChatView({ char, onBack }) {
                           onVoiceChange={setLocalVoice}
                           imageModel={sessionImageModel}
                           ttsModel={sessionTtsModel}
+                          characterId={char.id}
+                          characterName={char.title}
                           autoGenerate={autoTarget && autoTarget.messageId === String(m.id) ? autoTarget : null}
                         />
                       ) : null}
@@ -964,43 +1027,24 @@ export default function ChatView({ char, onBack }) {
               <RotateCcw size={13} /> 模型与设置
             </button>
             <span className="chat-tools-spacer" />
-            <button
-              type="button"
-              className="model-btn"
-              onClick={regenerate}
-              disabled={!hasUserMessages || streaming || !session}
-              title="用最后一条用户消息重新生成助手回复"
-            >
-              <RefreshCw size={13} /> 重新生成
-            </button>
-            <button
-              type="button"
-              className="model-btn"
-              onClick={withdrawLast}
-              disabled={!hasUserMessages || streaming || withdrawTurn.isPending || !session}
-              title="撤回最后一轮对话（删除最后一条用户消息及对应回复）"
-            >
-              {withdrawTurn.isPending ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />}
-              撤回最后一轮
-            </button>
-            <button type="button" className="model-btn" onClick={newChat} disabled={creatingChat || streaming}>
-              {creatingChat ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
-              新建对话
-            </button>
+            <ChatActionMenu
+              canRegenerate={hasUserMessages && !streaming && Boolean(session)}
+              canWithdraw={hasUserMessages && !streaming && Boolean(session) && !withdrawTurn.isPending}
+              canCreate={!streaming}
+              regenerating={regeneratingId != null}
+              withdrawing={withdrawTurn.isPending}
+              creating={creatingChat}
+              onRegenerate={regenerate}
+              onWithdraw={withdrawLast}
+              onNewChat={newChat}
+            />
           </div>
 
-          <div className="chat-model-row">
-            <span className="chat-model-label">当前模型</span>
-            <span className="chat-model-name">
-              {sessionModelLabel} · 发散度 {Number(temperature).toFixed(2)}
-            </span>
-            <span className="chat-persona-label" title="当前对话使用的我的人设（可在「模型与设置 → 我的人设」切换）">
-              人设：{currentPersonaLabel}
-            </span>
-            {!chatOptions?.chat_configured && chatOptions ? (
+          {!chatOptions?.chat_configured && chatOptions ? (
+            <div className="chat-model-row">
               <span className="chat-model-warn">未配置可用对话模型连接</span>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
 
           <div className="chat-input-inner">
             <textarea

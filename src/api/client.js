@@ -350,6 +350,93 @@ export async function streamRequest(path, body, { signal, onEvent } = {}) {
   return events
 }
 
+/**
+ * GET 版本的 SSE：用于订阅已经创建的创作任务事件。
+ * cursor 使用事件 seq；断线后用同一 cursor 重连即可从断点续收。
+ */
+export async function streamSseGet(path, { query, signal, onEvent } = {}) {
+  let url = apiPath(path)
+  if (query && typeof query === 'object') {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined || value === null || value === '') continue
+      params.append(key, String(value))
+    }
+    const qs = params.toString()
+    if (qs) url += `${url.includes('?') ? '&' : '?'}${qs}`
+  }
+  const headers = {
+    Accept: 'text/event-stream',
+    'Cache-Control': 'no-cache',
+  }
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers,
+    signal,
+    credentials: REQUEST_CREDENTIALS,
+  })
+  if (!response.ok) {
+    if (response.status === 401 && token) clearToken()
+    let message = `请求失败 (${response.status})`
+    try {
+      const data = await response.json()
+      message = data.message || message
+    } catch {
+      /* 非 JSON */
+    }
+    throw new ApiError(message, { status: response.status })
+  }
+  if (!response.body) throw new ApiError('当前浏览器不支持流式响应')
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const events = []
+  const dispatch = (block) => {
+    let raw = ''
+    let eventName = ''
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith('data:')) raw += `${line.slice(5).trim()}\n`
+      else if (line.startsWith('event:')) eventName = line.slice(6).trim()
+    }
+    if (!raw.trim()) return
+    let event
+    try {
+      event = JSON.parse(raw.trim())
+    } catch {
+      return
+    }
+    if (eventName && !event.type) event.type = eventName
+    events.push(event)
+    onEvent?.(event)
+  }
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let match
+      while ((match = buffer.match(/\r?\n\r?\n/))) {
+        const index = match.index || 0
+        const block = buffer.slice(0, index)
+        buffer = buffer.slice(index + match[0].length)
+        dispatch(block)
+      }
+    }
+    if (buffer.trim()) dispatch(buffer)
+  } finally {
+    try {
+      reader.releaseLock()
+    } catch {
+      /* noop */
+    }
+  }
+  return events
+}
+
 export default {
   request,
   get,
@@ -359,6 +446,7 @@ export default {
   del,
   itemsOf,
   streamRequest,
+  streamSseGet,
   getToken,
   setToken,
   clearToken,

@@ -6,6 +6,7 @@ import './styles/flow-extras.css'
 import './styles/message-actions.css'
 import './styles/achievements.css'
 import './styles/image-preview.css'
+import './styles/creative-studio.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

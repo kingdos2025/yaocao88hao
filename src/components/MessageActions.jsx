@@ -8,6 +8,7 @@ import {
   Loader2,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   Volume2,
   X,
   ZoomIn,
@@ -17,6 +18,7 @@ import { useMessageCreation } from '../api/hooks'
 import { toast } from './kit'
 import ImagePreviewModal from './ImagePreviewModal'
 import ImagePromptModal from './ImagePromptModal'
+import CreativeStudio from './CreativeStudio'
 
 const TARGET_LANGUAGES = [
   { value: '', label: '自动识别' },
@@ -72,6 +74,8 @@ export default function MessageActions({
   onVoiceChange,
   imageModel = '',
   ttsModel = '',
+  characterId = null,
+  characterName = '',
   autoGenerate = null,
 }) {
   const creationMutation = useMessageCreation(sessionId)
@@ -82,6 +86,7 @@ export default function MessageActions({
   const [targetLang, setTargetLang] = useState('')
   const [playTick, setPlayTick] = useState(0)
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false)
+  const [creativeOpen, setCreativeOpen] = useState(false)
   const [imagePromptOpen, setImagePromptOpen] = useState(false)
   const [imagePromptSeed, setImagePromptSeed] = useState(null)
   const [imagePromptExpanded, setImagePromptExpanded] = useState(false)
@@ -390,6 +395,15 @@ export default function MessageActions({
           {pending.voice ? <Loader2 size={13} className="is-spin" /> : <Volume2 size={13} />}
           <span>生成语音</span>
         </button>
+        <button
+          type="button"
+          className="msg-action-btn"
+          onClick={() => setCreativeOpen(true)}
+          title="AI 分镜、AI 漫画、角色配音与服装库"
+        >
+          <Sparkles size={13} />
+          <span>AI 创作</span>
+        </button>
       </div>
 
       {showTranslation ? (
@@ -679,6 +693,18 @@ export default function MessageActions({
           }
         }}
         onSubmit={(payload) => run('image', payload)}
+      />
+
+      <CreativeStudio
+        open={creativeOpen}
+        onClose={() => setCreativeOpen(false)}
+        sessionId={sessionId}
+        messageId={message.id}
+        characterId={characterId}
+        characterName={characterName}
+        mediaOptions={mediaOptions}
+        imageModel={imageModel}
+        ttsModel={ttsModel}
       />
     </div>
   )

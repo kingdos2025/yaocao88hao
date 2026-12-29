@@ -91,6 +91,7 @@ export const BILLING_PURPOSES = [
   { value: 'regenerate', label: '重新生成' },
   { value: 'translation', label: '翻译' },
   { value: 'image', label: '配图生成' },
+  { value: 'image_prompt', label: '生图提示词编译' },
   { value: 'voice', label: '配语音' },
 ]
 

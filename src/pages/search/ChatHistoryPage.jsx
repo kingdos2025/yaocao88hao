@@ -1,7 +1,8 @@
 /* ChatHistoryPage —— 由 SearchPages.jsx 拆分，职责单一。 */
-import { MoreHorizontal, MessageCircle } from 'lucide-react'
+import { MessageCircle } from 'lucide-react'
 import { navigate } from '../../router'
 import { PageHeader } from '../../components/kit'
+import ChatSessionActions from '../../components/ChatSessionActions'
 import { useChatSessions } from '../../api/hooks'
 
 export function ChatHistoryPage() {
@@ -20,32 +21,29 @@ export function ChatHistoryPage() {
             </div>
           ) : null}
           {recentChats.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              className="history-item"
-              onClick={() => navigate(`/chat/${item.characterId ?? item.id}`)}
-            >
-              <img src={item.image} alt="" className="history-avatar" />
-              <span className="history-text">
-                <span className="history-top">
-                  <b>{item.title}</b>
-                  <small>{item.time}</small>
-                </span>
-                <span className="history-preview">{item.preview}</span>
-              </span>
-              <span
-                role="button"
-                aria-label="更多选项"
-                className="history-more"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  event.preventDefault()
-                }}
+            <div key={item.id} className="history-item">
+              <button
+                type="button"
+                className="history-item-main"
+                onClick={() =>
+                  navigate(`/chat/${item.characterId ?? item.id}?session=${item.id}`)
+                }
               >
-                <MoreHorizontal size={16} />
-              </span>
-            </button>
+                <img src={item.image} alt="" className="history-avatar" />
+                <span className="history-text">
+                  <span className="history-top">
+                    <b>{item.title}</b>
+                    <small>{item.time}</small>
+                  </span>
+                  <span className="history-preview">{item.preview}</span>
+                </span>
+              </button>
+              <ChatSessionActions
+                session={item}
+                menuLabel={`更多操作：${item.title}`}
+                displayName={item.title}
+              />
+            </div>
           ))}
         </div>
       </div>

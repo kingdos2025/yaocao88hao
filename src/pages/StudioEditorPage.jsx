@@ -63,6 +63,8 @@ const INITIAL_FORM = {
   creator_notes: '',
   first_mes: '',
   description: '',
+  play_guide: '',
+  image_appearance: '',
   cover_url: '',
   personality: '',
   scenario: '',
@@ -130,6 +132,8 @@ export default function StudioEditorPage() {
       creator_notes: raw.creator_notes || '',
       first_mes: raw.first_mes || '',
       description: raw.description || '',
+      play_guide: raw.play_guide || '',
+      image_appearance: raw.image_appearance || '',
       cover_url: raw.cover_url || '',
       personality: raw.personality || '',
       scenario: raw.scenario || '',
@@ -207,6 +211,8 @@ export default function StudioEditorPage() {
       name,
       lead: form.lead,
       description: form.description.trim() || null,
+      play_guide: form.play_guide.trim() || null,
+      image_appearance: form.image_appearance.trim() || null,
       creator_notes: form.creator_notes.trim() || null,
       personality: form.personality.trim() || null,
       scenario: form.scenario.trim() || null,
@@ -387,7 +393,43 @@ export default function StudioEditorPage() {
 
                 <label className="se-field">
                   <span className="se-field-label">
-                    创作者备注
+                    游玩攻略
+                    <Info size={13} />
+                  </span>
+                  <textarea
+                    className="se-textarea"
+                    value={form.play_guide}
+                    onChange={(event) => setField('play_guide', event.target.value)}
+                    rows={4}
+                    placeholder="写给玩家的玩法、氛围与互动建议..."
+                    aria-label="游玩攻略"
+                  />
+                  <p className="se-field-hint">
+                    展示在发现页角色卡与对话页的「游玩攻略」；不会发送给模型。角色提示词请填写在「角色设定」中，仅你本人与管理员可见。
+                  </p>
+                </label>
+
+                <label className="se-field">
+                  <span className="se-field-label">
+                    生图外观设定（AI 生图）
+                    <Info size={13} />
+                  </span>
+                  <textarea
+                    className="se-textarea"
+                    value={form.image_appearance}
+                    onChange={(event) => setField('image_appearance', event.target.value)}
+                    rows={3}
+                    placeholder="例如：银白色长发、金色瞳孔、黑色长风衣、左耳银色耳坠..."
+                    aria-label="生图外观设定"
+                  />
+                  <p className="se-field-hint">
+                    供 AI 编译生图提示词时保持角色外观一致；仅你本人与管理员可见，不会展示给玩家。留空时使用角色描述与性格作为参考。
+                  </p>
+                </label>
+
+                <label className="se-field">
+                  <span className="se-field-label">
+                    创作者备注（内部）
                     <span className="se-star" aria-hidden="true">★</span>
                     <Info size={13} />
                   </span>
@@ -397,8 +439,8 @@ export default function StudioEditorPage() {
                     value={form.creator_notes}
                     onChange={(event) => setField('creator_notes', event.target.value)}
                     rows={4}
-                    placeholder="给其他用户的使用说明..."
-                    aria-label="创作者备注"
+                    placeholder="给创作者或管理员的内部备注..."
+                    aria-label="创作者备注（内部）"
                     aria-describedby="se-notes-hint"
                   />
                   <span
@@ -407,7 +449,7 @@ export default function StudioEditorPage() {
                     {notesLength} / {CREATOR_NOTE_MIN}
                   </span>
                   <p className="se-field-hint" id="se-notes-hint">
-                    发布到频道至少需要 {CREATOR_NOTE_MIN} 个字。保存草稿时可以不填。
+                    仅你本人与管理员可见，不会展示给其他用户；发布到频道至少需要 {CREATOR_NOTE_MIN} 个字。保存草稿时可以不填。
                   </p>
                 </label>
 
@@ -429,7 +471,7 @@ export default function StudioEditorPage() {
 
                 <label className="se-field">
                   <span className="se-field-label">
-                    角色描述
+                    角色描述（提示词）
                     <span className="se-star" aria-hidden="true">★</span>
                     <Info size={13} />
                   </span>
@@ -439,8 +481,11 @@ export default function StudioEditorPage() {
                     onChange={(event) => setField('description', event.target.value)}
                     rows={4}
                     placeholder="描述你的角色..."
-                    aria-label="角色描述"
+                    aria-label="角色描述（提示词）"
                   />
+                  <p className="se-field-hint">
+                    用于模型角色设定，不会下发给普通用户；用户可见内容请填写上方「游玩攻略」。
+                  </p>
                 </label>
 
                 <div className="se-field se-cover-field">
