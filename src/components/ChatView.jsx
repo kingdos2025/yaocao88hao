@@ -485,6 +485,8 @@ export default function ChatView({ char, onBack }) {
       }
     } finally {
       finishStreamCleanup(controller)
+      queryClient.invalidateQueries({ queryKey: queryKeys.wallet })
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
     }
   }
 
@@ -533,6 +535,8 @@ export default function ChatView({ char, onBack }) {
     } finally {
       if (aliveRef.current) setRegeneratingId(null)
       finishStreamCleanup(controller)
+      queryClient.invalidateQueries({ queryKey: queryKeys.wallet })
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
     }
   }
 

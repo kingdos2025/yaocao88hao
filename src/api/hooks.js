@@ -389,6 +389,11 @@ export function useMessageCreation(sessionId) {
       })
       return creation
     },
+    onSuccess: () => {
+      // 生图 / 配音 / 生图提示词编译都可能产生积分扣费，立即刷新顶栏钱包与任务进度。
+      queryClient.invalidateQueries({ queryKey: queryKeys.wallet })
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
+    },
   })
 }
 
@@ -465,7 +470,10 @@ export function useSignIn() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => tasksApi.signIn(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.tasks }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
+      queryClient.invalidateQueries({ queryKey: queryKeys.wallet })
+    },
   })
 }
 
@@ -545,6 +553,7 @@ export function useSendMessage(sessionId) {
       queryClient.invalidateQueries({ queryKey: queryKeys.chatMessages(sessionId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.chats })
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
+      queryClient.invalidateQueries({ queryKey: queryKeys.wallet })
     },
   })
 }
@@ -567,7 +576,11 @@ export function useGenerateImage() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload) => mediaApi.generateImage(payload),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.imageGenerations }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.imageGenerations })
+      queryClient.invalidateQueries({ queryKey: queryKeys.wallet })
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
+    },
   })
 }
 
@@ -585,7 +598,11 @@ export function useGenerateVoice() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload) => mediaApi.generateVoice(payload),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.voiceGenerations }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.voiceGenerations })
+      queryClient.invalidateQueries({ queryKey: queryKeys.wallet })
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
+    },
   })
 }
 

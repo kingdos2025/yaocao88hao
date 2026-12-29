@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { Image as ImageIcon, Loader2, RefreshCw, X } from 'lucide-react'
 import { chatsApi } from '../api/endpoints'
+import { queryKeys } from '../api/queryKeys'
 
 const STYLE_OPTIONS = [
   { value: 'auto', label: '自动匹配场景' },
@@ -47,6 +49,7 @@ export default function ImagePromptModal({
   onClose,
   onSubmit,
 }) {
+  const queryClient = useQueryClient()
   const [style, setStyle] = useState('auto')
   const [hint, setHint] = useState('')
   const [aspect, setAspect] = useState(aspectDefault)
@@ -83,6 +86,9 @@ export default function ImagePromptModal({
       setCompileError(err?.message || '提示词编译失败，请稍后重试')
     } finally {
       if (seq === requestSeq.current) setCompiling(false)
+      // 生图提示词编译本身按对话模型 token 计费，成功后也要立刻刷新钱包。
+      queryClient.invalidateQueries({ queryKey: queryKeys.wallet })
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
     }
   }
 
