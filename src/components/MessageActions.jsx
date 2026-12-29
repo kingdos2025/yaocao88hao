@@ -265,13 +265,13 @@ export default function MessageActions({
   }
 
   /**
-   * 重新生成：直接用这张配图已保存的参数（提示词 / 画幅 / 模型）重发一张，
-   * 不再弹窗、也不重复编译提示词。想改参数请用旁边的「编辑参数」。
+   * 重新生成：沿用这张配图的提示词 / 画幅，模型优先使用当前对话选中的 imageModel，
+   * 不再把旧结果里的模型当默认；想改参数请用旁边的「编辑参数」。
    */
   const handleRegenerateImage = async () => {
     if (pending.image) return
     await run('image', {
-      model: image?.model || imageModel || undefined,
+      model: imageModel || image?.model || undefined,
       aspect_ratio: image?.params?.aspect_ratio || image?.result?.aspect_ratio || '1:1',
       prompt: imagePrompt || undefined,
       negative_prompt: imageNegativePrompt || undefined,
@@ -292,7 +292,7 @@ export default function MessageActions({
       aspect: image?.params?.aspect_ratio || image?.result?.aspect_ratio || '1:1',
       style: image?.params?.style || 'auto',
       compiled: Boolean(image?.params?.compiled ?? image?.result?.compiled),
-      model: image?.model || imageModel || '',
+      model: imageModel || image?.model || '',
     })
     setImagePromptOpen(true)
   }
@@ -666,7 +666,7 @@ export default function MessageActions({
         open={imagePromptOpen}
         sessionId={sessionId}
         messageId={message.id}
-        imageModel={imagePromptSeed?.model || imageModel}
+        imageModel={imageModel || imagePromptSeed?.model || ''}
         aspectDefault={imagePromptSeed?.aspect || '1:1'}
         aspectOptions={mediaOptions?.aspect_ratios}
         initial={imagePromptSeed}
