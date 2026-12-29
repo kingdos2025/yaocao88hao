@@ -108,7 +108,13 @@ export default function UserWalletPanel({ user, users = [], onBack }) {
     search.trim() || typeFilter || assetFilter || reasonFilter,
   )
 
-  const invalidate = () => invalidateAdmin(queryClient)
+  const invalidate = () => {
+    const adminRefresh = invalidateAdmin(queryClient)
+    // 后台给用户加减积分后，同一个前端里的顶栏钱包和任务进度也要立即同步。
+    queryClient.invalidateQueries({ queryKey: queryKeys.wallet })
+    queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
+    return adminRefresh
+  }
 
   const clearFilters = () => {
     setSearch('')
