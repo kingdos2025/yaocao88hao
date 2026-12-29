@@ -45,9 +45,23 @@ export const queryKeys = {
   },
 }
 
-/** 让管理台某个资源（或全部）缓存失效 */
+/** 后台这些资源的变更会改变前台可选模型 / 价格 / 音色。 */
+const FRONTEND_MODEL_RESOURCES = new Set(['providers', 'connections', 'image-models', 'tts-models'])
+
+/** 让管理台某个资源（或全部）缓存失效；模型配置变化时一并刷新前台选项。 */
 export function invalidateAdmin(queryClient, resource) {
-  return queryClient.invalidateQueries({
-    queryKey: resource ? queryKeys.admin.resource(resource) : queryKeys.admin.all,
-  })
+  const tasks = [
+    queryClient.invalidateQueries({
+      queryKey: resource ? queryKeys.admin.resource(resource) : queryKeys.admin.all,
+    }),
+  ]
+
+  if (!resource || FRONTEND_MODEL_RESOURCES.has(resource)) {
+    tasks.push(
+      queryClient.invalidateQueries({ queryKey: queryKeys.mediaOptions }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.chatOptions }),
+    )
+  }
+
+  return Promise.all(tasks)
 }

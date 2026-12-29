@@ -157,7 +157,7 @@ export default function ResourcePanel({
     }
   }, [page, paged.lastPage, listQuery.isFetching, listQuery.data])
 
-  const invalidate = () => invalidateAdmin(queryClient)
+  const invalidate = () => invalidateAdmin(queryClient, resource.key)
   const canCreate = resource.canCreate !== false
   const loading = Boolean(listQuery.isLoading)
   const error = listQuery.error

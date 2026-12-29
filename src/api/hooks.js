@@ -54,6 +54,35 @@ function useBackendQuery({ key, fetcher, enabled = true, initial = null, select,
   }
 }
 
+/**
+ * 保存对话设置后先用 PATCH 返回值合并会话列表缓存。
+ * 否则 invalidateQueries 的重拉尚未完成时关闭并重开设置抽屉，会继续用旧 context 初始化。
+ */
+function patchCachedChatSession(queryClient, rawSession) {
+  if (!rawSession || rawSession.id == null) return
+  const updated = mapSession(rawSession)
+
+  queryClient.setQueryData(queryKeys.chats, (old) => {
+    if (!Array.isArray(old)) return old
+
+    return old.map((item) => {
+      if (String(item.id) !== String(updated.id)) return item
+      const context = { ...(item.context || {}), ...(rawSession.context || {}) }
+
+      return {
+        ...item,
+        ...updated,
+        context,
+        // 设置更新不会改变消息预览/最后消息时间，保留列表里已有的派生字段。
+        preview: item.preview,
+        time: item.time,
+        messageCount: item.messageCount,
+        raw: { ...(item.raw || {}), ...rawSession, context },
+      }
+    })
+  })
+}
+
 /* --------------------------- 角色列表 --------------------------- */
 
 /** tab 语义作用于后端返回的数据（字段：grade、lead、likes_count→hot） */
@@ -299,7 +328,8 @@ export function useMediaOptions() {
     fetcher: () => mediaApi.options(),
     initial: null,
     enabled: isAuthenticated,
-    staleTime: 60_000,
+    // 后台启停 / 增删模型或改价后，进入对话应立即拿到新的模型与音色，而不是沿用 60 秒旧缓存。
+    staleTime: 0,
   })
 }
 
@@ -308,7 +338,8 @@ export function useUpdateChatSession(sessionId) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload) => chatsApi.update(sessionId, payload),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      patchCachedChatSession(queryClient, updated)
       queryClient.invalidateQueries({ queryKey: queryKeys.chats })
       queryClient.invalidateQueries({ queryKey: queryKeys.chatMessages(sessionId) })
     },
