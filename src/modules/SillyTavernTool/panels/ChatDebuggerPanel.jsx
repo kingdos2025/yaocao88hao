@@ -155,6 +155,12 @@ function CallDetailModal({ callId, onClose }) {
       return `[${index + 1}] ${role}\n${promptMessageText(message)}`
     })
     .join('\n\n')
+  const response = call?.response || {}
+  const outputContent = typeof response.content === 'string' ? response.content : ''
+  const outputReasoning =
+    typeof response.reasoning_content === 'string' ? response.reasoning_content : ''
+  const hasOutput = Boolean(outputContent || outputReasoning)
+  const outputChars = outputContent.length + outputReasoning.length
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -204,7 +210,7 @@ function CallDetailModal({ callId, onClose }) {
               <p>
                 {call
                   ? `${call.model || '未知模型'} · ${formatCallTime(call.created_at)}`
-                  : '正在读取本次调用的最终提示词…'}
+                  : '正在读取本次调用的提示词与输出…'}
               </p>
             </div>
           </div>
@@ -217,7 +223,7 @@ function CallDetailModal({ callId, onClose }) {
           {detailQuery.isLoading ? (
             <div className="stt-loading">
               <Loader2 size={19} className="stt-spin" />
-              <span>正在读取最终提示词与请求参数…</span>
+              <span>正在读取最终提示词、请求参数与完整输出…</span>
             </div>
           ) : detailQuery.isError ? (
             <div className="stt-alert is-danger" role="alert">
@@ -232,7 +238,7 @@ function CallDetailModal({ callId, onClose }) {
               <div className="stt-debug-detail-note">
                 <ShieldCheck size={14} />
                 <span>
-                  以下为实际发往上游模型的请求快照，已包含角色卡、世界书、预设与历史消息组装后的最终结果。
+                  以下为实际发往上游模型的请求快照与本次返回的完整输出：提示词已包含角色卡、世界书、预设与历史消息组装后的最终结果；输出可能为部分内容（例如失败或手动停止）。
                 </span>
               </div>
 
@@ -312,6 +318,19 @@ function CallDetailModal({ callId, onClose }) {
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={tab === 'output'}
+                    className={`stt-tab${tab === 'output' ? ' is-active' : ''}`}
+                    onClick={() => setTab('output')}
+                  >
+                    <MessageSquareText size={13} />
+                    完整输出
+                    {hasOutput ? (
+                      <span className="stt-tab-count">{formatNumber(outputChars)}</span>
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={tab === 'json'}
                     className={`stt-tab${tab === 'json' ? ' is-active' : ''}`}
                     onClick={() => setTab('json')}
@@ -329,6 +348,16 @@ function CallDetailModal({ callId, onClose }) {
                   >
                     {copiedKey === 'all-messages' ? <Check size={13} /> : <Copy size={13} />}
                     {copiedKey === 'all-messages' ? '已复制' : '复制全部提示词'}
+                  </button>
+                ) : tab === 'output' ? (
+                  <button
+                    type="button"
+                    className="stt-debug-copy-btn"
+                    disabled={!outputContent}
+                    onClick={() => handleCopy('output-content', outputContent, '输出正文')}
+                  >
+                    {copiedKey === 'output-content' ? <Check size={13} /> : <Copy size={13} />}
+                    {copiedKey === 'output-content' ? '已复制' : '复制正文'}
                   </button>
                 ) : (
                   <button
@@ -374,6 +403,75 @@ function CallDetailModal({ callId, onClose }) {
                   </div>
                 ) : (
                   <div className="stt-debug-detail-empty">这次调用没有记录到提示词消息。</div>
+                )
+              ) : tab === 'output' ? (
+                hasOutput ? (
+                  <div className="stt-debug-output" role="tabpanel" aria-label="完整模型输出">
+                    {outputContent ? (
+                      <section className="stt-debug-output-block is-content">
+                        <header className="stt-debug-output-head">
+                          <div className="stt-debug-output-title-wrap">
+                            <span className="stt-debug-output-title">正文输出</span>
+                            <span className="stt-debug-output-size">
+                              {formatNumber(outputContent.length)} 字符
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="stt-debug-msg-copy"
+                            onClick={() => handleCopy('output-content', outputContent, '输出正文')}
+                            title="复制完整正文"
+                          >
+                            {copiedKey === 'output-content' ? (
+                              <Check size={12} />
+                            ) : (
+                              <Copy size={12} />
+                            )}
+                            {copiedKey === 'output-content' ? '已复制' : '复制正文'}
+                          </button>
+                        </header>
+                        <pre className="stt-debug-output-content">{outputContent}</pre>
+                      </section>
+                    ) : null}
+                    {outputReasoning ? (
+                      <section className="stt-debug-output-block is-reasoning">
+                        <header className="stt-debug-output-head">
+                          <div className="stt-debug-output-title-wrap">
+                            <span className="stt-debug-output-title">思考过程</span>
+                            <span className="stt-debug-output-size">
+                              reasoning_content · {formatNumber(outputReasoning.length)} 字符
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="stt-debug-msg-copy"
+                            onClick={() =>
+                              handleCopy('output-reasoning', outputReasoning, '思考过程')
+                            }
+                            title="复制完整思考过程"
+                          >
+                            {copiedKey === 'output-reasoning' ? (
+                              <Check size={12} />
+                            ) : (
+                              <Copy size={12} />
+                            )}
+                            {copiedKey === 'output-reasoning' ? '已复制' : '复制思考过程'}
+                          </button>
+                        </header>
+                        <pre className="stt-debug-output-content">{outputReasoning}</pre>
+                      </section>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div
+                    className="stt-debug-detail-empty"
+                    role="tabpanel"
+                    aria-label="完整模型输出"
+                  >
+                    {call.status === 'pending'
+                      ? '模型尚未返回输出，请稍后刷新查看。'
+                      : '本次调用没有记录到完整的输出结果（可能是旧记录，或上游未返回正文 / 思考内容）。'}
+                  </div>
                 )
               ) : (
                 <pre className="stt-debug-json" role="tabpanel" aria-label="完整请求 JSON">
@@ -467,7 +565,7 @@ export default function ChatDebuggerPanel() {
               </span>
             </h2>
             <p className="stt-panel-desc">
-              记录每一次真实调用 AI 模型的最终提示词、请求参数与结果摘要；只展示实际发送给上游的请求，便于排查预设、世界书与历史消息的组装问题。
+              记录每一次真实调用 AI 模型的最终提示词、请求参数、完整输出与结果摘要；便于排查预设、世界书与历史消息的组装问题，也能对照查看模型实际返回了什么。
             </p>
           </div>
         </div>
@@ -476,7 +574,7 @@ export default function ChatDebuggerPanel() {
       <div className="stt-debug-privacy-note">
         <ShieldCheck size={15} />
         <span>
-          调试记录包含完整角色卡、世界书与对话历史，仅超级管理员可使用和查看；普通管理员既不会看到菜单，也无法访问对应接口。
+          调试记录包含完整角色卡、世界书、对话历史与模型输出，仅超级管理员可使用和查看；普通管理员既不会看到菜单，也无法访问对应接口。
         </span>
       </div>
 

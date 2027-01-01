@@ -2987,6 +2987,81 @@ select.stt-input {
   word-break: normal;
 }
 
+.stt-debug-output {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stt-debug-output-block {
+  overflow: hidden;
+  border: 1px solid rgba(76, 66, 124, 0.42);
+  border-radius: 12px;
+  background: rgba(8, 7, 16, 0.45);
+}
+
+.stt-debug-output-block.is-content {
+  border-color: rgba(74, 222, 128, 0.22);
+  background: rgba(74, 222, 128, 0.04);
+}
+
+.stt-debug-output-block.is-reasoning {
+  border-color: rgba(157, 134, 253, 0.28);
+  background: rgba(124, 102, 230, 0.07);
+}
+
+.stt-debug-output-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(76, 66, 124, 0.28);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.stt-debug-output-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stt-debug-output-title {
+  color: var(--app-text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.stt-debug-output-block.is-content .stt-debug-output-title {
+  color: #86efac;
+}
+
+.stt-debug-output-block.is-reasoning .stt-debug-output-title {
+  color: var(--app-primary-light);
+}
+
+.stt-debug-output-size {
+  color: var(--app-text-tertiary);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.stt-debug-output-content {
+  max-height: 520px;
+  margin: 0;
+  padding: 10px 12px 12px;
+  overflow: auto;
+  color: var(--app-text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-size: 12.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .stt-debug-detail-empty {
   padding: 26px 12px;
   color: var(--app-text-tertiary);
