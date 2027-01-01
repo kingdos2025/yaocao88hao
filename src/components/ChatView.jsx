@@ -27,6 +27,8 @@ import { chatsApi } from '../api/endpoints'
 import { queryKeys } from '../api/queryKeys'
 import { mapSession } from '../api/mappers'
 import { resolveApiAsset } from '../config'
+import CharacterStatusPanel from '../modules/mvu/CharacterStatusPanel'
+import { decorateMvuMessages, getStreamingMvuView, parseMvuContent } from '../modules/mvu/mvu'
 import {
   useChatMessages,
   useChatOptions,
@@ -233,16 +235,21 @@ export default function ChatView({ char, onBack }) {
     () => [...serverVisible, ...optimistic].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)),
     [serverVisible, optimistic],
   )
+  const {
+    items: displayMessages,
+    lastAssistantId: latestAssistantId,
+  } = useMemo(() => decorateMvuMessages(ordered), [ordered])
+  const streamView = useMemo(() => getStreamingMvuView(stream.text), [stream.text])
   // 每条助手回复是一个可定位的对话楼层（含初始欢迎语）；用户消息不单独占刻度
   const floorMarkers = useMemo(
-    () => ordered
+    () => displayMessages
       .filter((message) => message?.role === 'assistant')
       .map((message, index) => ({
         id: String(message.id),
         index: index + 1,
         preview: floorPreviewText(message.content || message.error || ''),
       })),
-    [ordered],
+    [displayMessages],
   )
   const isLoading = sessionsLoading || (Boolean(sessionId) && messagesLoading && !(serverMessages || []).length)
 
@@ -482,10 +489,13 @@ export default function ChatView({ char, onBack }) {
       } else if (err?.name === 'AbortError' || controller.signal.aborted) {
         const partial = partialRef.current
         if (partial.trim()) {
-          setOptimistic((prev) => [
-            ...prev,
-            { id: makeId(), role: 'assistant', content: partial, createdAt: Date.now(), stopped: true },
-          ])
+          const partialBody = parseMvuContent(partial).body
+          if (partialBody.trim()) {
+            setOptimistic((prev) => [
+              ...prev,
+              { id: makeId(), role: 'assistant', content: partialBody, createdAt: Date.now(), stopped: true },
+            ])
+          }
         }
         setError('已停止生成。')
       } else {
@@ -727,7 +737,7 @@ export default function ChatView({ char, onBack }) {
     const map = new Map()
     let inherited = cover
     let fromGenerated = false
-    for (const message of ordered) {
+    for (const message of displayMessages) {
       if (message.role !== 'assistant') continue
       const own = wallpaperFromMessage(message)
       const url = own || inherited || cover
@@ -747,7 +757,7 @@ export default function ChatView({ char, onBack }) {
         source: fromGenerated ? 'inherited' : 'cover',
       },
     }
-  }, [ordered, char.image])
+  }, [displayMessages, char.image])
 
   return (
     <div className="chat-layout">
@@ -879,12 +889,12 @@ export default function ChatView({ char, onBack }) {
               </div>
             ) : null}
 
-            {ordered.map((m) => {
+            {displayMessages.map((m) => {
               const wallpaper = m.role === 'assistant' ? floorWallpapers.map.get(String(m.id)) : null
               return (
               <div
                 key={m.id}
-                className={`msg${m.role === 'user' ? ' is-user' : ''}`}
+                className={`msg${m.role === 'user' ? ' is-user' : ''}${m.mvu ? ' has-status' : ''}`}
                 data-floor-id={m.role === 'assistant' ? String(m.id) : undefined}
               >
                 <div
@@ -914,11 +924,20 @@ export default function ChatView({ char, onBack }) {
                     </>
                   ) : (
                     <p className="chat-empty-reply" role="note">
-                      {m.error ||
-                        '模型这次没有返回正文内容（可能只输出了思考过程）。请重新生成或更换模型后重试。'}
+                      {m.mvu
+                        ? '本回合没有返回故事正文，角色状态已单独整理在下方。'
+                        : (m.error ||
+                          '模型这次没有返回正文内容（可能只输出了思考过程）。请重新生成或更换模型后重试。')}
                     </p>
                   )}
                 </div>
+                {m.role === 'assistant' && m.mvu ? (
+                  <CharacterStatusPanel
+                    mvu={m.mvu}
+                    characterName={char.title}
+                    defaultOpen={String(m.id) === String(latestAssistantId)}
+                  />
+                ) : null}
               </div>
               )
             })}
@@ -931,8 +950,13 @@ export default function ChatView({ char, onBack }) {
                   data-wallpaper-source={floorWallpapers.tail.source}
                   style={floorWallpapers.tail.url ? { '--floor-wallpaper': `url(${JSON.stringify(floorWallpapers.tail.url)})` } : undefined}
                 >
-                  {stream.text ? (
-                    <StreamingMarkdown content={stream.text} final={false} />
+                  {streamView.body ? (
+                    <StreamingMarkdown content={streamView.body} final={false} />
+                  ) : streamView.updating || streamView.hasUpdate ? (
+                    <span className="mvu-stream-note" role="status" aria-live="polite">
+                      <Sparkles size={13} aria-hidden="true" />
+                      正在整理角色状态与故事正文…
+                    </span>
                   ) : (
                     <span className="chat-thinking" role="status" aria-live="polite">
                       <span className="chat-thinking-orb" aria-hidden="true" />
@@ -957,7 +981,13 @@ export default function ChatView({ char, onBack }) {
                       </span>
                     </span>
                   )}
-                  {stream.text ? (
+                  {streamView.body && (streamView.updating || streamView.hasUpdate) ? (
+                    <span className="mvu-stream-status" role="status">
+                      <i aria-hidden="true" />
+                      {streamView.updating ? '角色状态更新中，正文与状态已分开显示' : '角色状态已分离，正在生成独立面板'}
+                    </span>
+                  ) : null}
+                  {streamView.body ? (
                     <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse bg-[var(--app-primary)] align-middle" />
                   ) : null}
                 </div>

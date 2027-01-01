@@ -253,6 +253,7 @@ export function mapMessage(raw) {
     error: raw.error || '',
     model: raw.model,
     meta: raw.meta || {},
+    mvu: raw.mvu || raw.meta?.mvu || null,
     creations: Array.isArray(raw.creations) ? raw.creations.map(mapCreation) : [],
   }
 }
