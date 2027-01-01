@@ -89,6 +89,7 @@ export const STT_META_LABELS = {
   'user.delete': '删除用户',
   'notification.send': '发送通知',
   'character.publish': '发布角色卡',
+  'character.batch_delete': '批量删除角色卡',
   'membership_plan.create': '创建会员套餐',
   'membership_plan.update': '更新会员套餐',
   'membership_plan.delete': '删除会员套餐',

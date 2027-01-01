@@ -93,6 +93,49 @@ export const adminApi = {
   },
   /** 大体积角色卡紧凑上传（gzip 压缩的卡 JSON + 可选 JPEG 头像） */
   importCharacterCompact: (form) => post('/characters/import', form, { timeout: 180_000 }),
+  /**
+   * 批量删除角色卡（最多 100 张，后端事务内校验归属并统一删除）。
+   * 兼容尚未部署批量路由的旧后端：收到 405 时退回既有单条删除接口，
+   * 每批 5 个串行执行，避免对共享主机瞬间发出过多请求。
+   */
+  batchRemoveCharacters: async (ids) => {
+    try {
+      return await post('/characters/batch-delete', { ids })
+    } catch (err) {
+      if (err?.status !== 405) throw err
+    }
+
+    const deletedIds = []
+    const failed = []
+    let firstError = null
+    const chunkSize = 5
+    for (let offset = 0; offset < ids.length; offset += chunkSize) {
+      const chunk = ids.slice(offset, offset + chunkSize)
+      const results = await Promise.allSettled(
+        chunk.map((id) => del(`/characters/${id}`)),
+      )
+      results.forEach((result, index) => {
+        const id = chunk[index]
+        if (result.status === 'fulfilled') {
+          deletedIds.push(id)
+          return
+        }
+        if (!firstError) firstError = result.reason
+        failed.push({
+          id,
+          status: result.reason?.status ?? 0,
+          message: result.reason?.message || '删除失败',
+        })
+      })
+    }
+
+    if (!deletedIds.length && firstError) throw firstError
+    return {
+      deleted_ids: deletedIds,
+      deleted_count: deletedIds.length,
+      failed,
+    }
+  },
   /** 导入世界书 JSON 文本（SillyTavern / character_book 等格式，后端事务写入书与条目） */
   importWorldBook: (payload) => post('/world-books/import', payload),
   /** 上传封面 / 头像图片（multipart，scope: characters | worldbooks），返回 { url } */

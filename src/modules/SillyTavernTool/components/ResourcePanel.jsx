@@ -1,9 +1,11 @@
-import { useDeferredValue, useEffect, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   Download,
   Inbox,
+  LayoutGrid,
+  ListChecks,
   ListTree,
   Loader2,
   Pencil,
@@ -13,6 +15,7 @@ import {
   RefreshCw,
   Search,
   Star,
+  Table2,
   Trash2,
   Upload,
   Wallet,
@@ -23,9 +26,13 @@ import { adminApi as sttApi } from '../../../api/admin'
 import { invalidateAdmin } from '../../../api/queryKeys'
 import { resolveApiAsset } from '../../../config'
 import FormModal, { ConfirmDialog } from './FormModal'
+import CharacterCardGrid from './CharacterCardGrid'
 import PaginationBar from './PaginationBar'
 import { useAdminPagedList } from '../hooks/useAdminPagedList'
 import { fmtDateTime, optionLabel, toneFor } from '../schema'
+
+/** 单次批量删除上限，与后端 ids 校验保持一致 */
+const CHARACTER_BATCH_LIMIT = 100
 
 function Badge({ tone = 'neutral', children, title }) {
   return (
@@ -133,23 +140,47 @@ export default function ResourcePanel({
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
   const [page, setPage] = useState(1)
-  const perPage = 50
+  const canSwitchView = resource.key === 'characters'
+  const [viewMode, setViewMode] = useState('card')
+  const showCharacterCards = canSwitchView && viewMode === 'card'
+  const perPage = showCharacterCards ? 24 : 50
   const [editor, setEditor] = useState(null)
   const [pendingDelete, setPendingDelete] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [busy, setBusy] = useState({})
+  const [batchMode, setBatchMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState([])
+  const [batchConfirmOpen, setBatchConfirmOpen] = useState(false)
+  const [batchDeleting, setBatchDeleting] = useState(false)
+  const selectPageRef = useRef(null)
 
   const paged = useAdminPagedList(resource.key, { page, perPage, search: deferredSearch })
   const listQuery = paged.query
   const list = paged.items
   const total = paged.total
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
+  const pageIds = useMemo(() => list.map((item) => item.id), [list])
+  const pageIdSet = useMemo(() => new Set(pageIds), [pageIds])
+  const selectedOnPage = pageIds.filter((id) => selectedSet.has(id)).length
+  const allPageSelected = pageIds.length > 0 && selectedOnPage === pageIds.length
+  const somePageSelected = selectedOnPage > 0 && !allPageSelected
 
   useEffect(() => {
     setSearch('')
     setPage(1)
     setEditor(null)
     setPendingDelete(null)
+    setViewMode('card')
+    setBatchMode(false)
+    setSelectedIds([])
+    setBatchConfirmOpen(false)
   }, [resource.key])
+
+  useEffect(() => {
+    if (selectPageRef.current) {
+      selectPageRef.current.indeterminate = somePageSelected
+    }
+  }, [somePageSelected, batchMode, list.length])
 
   useEffect(() => {
     if (!listQuery.isFetching && listQuery.data && page > paged.lastPage) {
@@ -164,6 +195,52 @@ export default function ResourcePanel({
   const Icon = resource.icon
 
   const openCreate = () => setEditor({ mode: 'create', item: null })
+  const changeViewMode = (nextMode) => {
+    if (nextMode === viewMode) return
+    setViewMode(nextMode)
+    setPage(1)
+  }
+  const changeSearch = (nextSearch) => {
+    setSearch(nextSearch)
+    setPage(1)
+    // 搜索结果变化后清空已选，避免误删当前不可见的角色卡
+    if (batchMode) setSelectedIds([])
+  }
+  const toggleBatchMode = () => {
+    if (batchDeleting) return
+    setBatchConfirmOpen(false)
+    setSelectedIds([])
+    setBatchMode((prev) => !prev)
+  }
+  const toggleSelectItem = (id) => {
+    if (selectedSet.has(id)) {
+      setSelectedIds(selectedIds.filter((selectedId) => selectedId !== id))
+      return
+    }
+    if (selectedIds.length >= CHARACTER_BATCH_LIMIT) {
+      toast(`单次最多选择 ${CHARACTER_BATCH_LIMIT} 张角色卡`)
+      return
+    }
+    setSelectedIds([...selectedIds, id])
+  }
+  const toggleSelectPage = () => {
+    if (!pageIds.length) return
+    if (allPageSelected) {
+      setSelectedIds(selectedIds.filter((id) => !pageIdSet.has(id)))
+      return
+    }
+    const remaining = CHARACTER_BATCH_LIMIT - selectedIds.length
+    if (remaining <= 0) {
+      toast(`单次最多选择 ${CHARACTER_BATCH_LIMIT} 张角色卡`)
+      return
+    }
+    const additions = pageIds.filter((id) => !selectedSet.has(id))
+    if (additions.length > remaining) {
+      toast(`单次最多选择 ${CHARACTER_BATCH_LIMIT} 张，已选择本页前 ${remaining} 张`)
+    }
+    setSelectedIds([...selectedIds, ...additions.slice(0, remaining)])
+  }
+  const clearSelection = () => setSelectedIds([])
 
   const runTask = async (key, task, message) => {
     if (busy[key]) return
@@ -197,6 +274,43 @@ export default function ResourcePanel({
       toast(err?.message || '删除失败，请稍后重试')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  const confirmBatchDelete = async () => {
+    if (!selectedIds.length || batchDeleting) return
+    setBatchDeleting(true)
+    try {
+      const ids = [...selectedIds]
+      const result = await sttApi.batchRemoveCharacters(ids)
+      await invalidate()
+      const failed = Array.isArray(result?.failed) ? result.failed : []
+      const deletedCount = Number(result?.deleted_count ?? ids.length - failed.length)
+      if (failed.length) {
+        // 旧后端降级为逐条删除时可能部分成功：刷新列表并只保留仍可重试的已选项
+        toast(
+          `已删除 ${deletedCount} 张，${failed.length} 张删除失败：${
+            failed[0]?.message || '请稍后重试'
+          }`,
+        )
+        setSelectedIds(
+          failed
+            .filter((item) => item.status !== 404 && ids.includes(item.id))
+            .map((item) => item.id),
+        )
+      } else {
+        toast(`已删除 ${deletedCount} 张角色卡`)
+        setSelectedIds([])
+      }
+      setBatchConfirmOpen(false)
+    } catch (err) {
+      toast(err?.message || '批量删除失败，请稍后重试')
+      if (err?.status === 404) {
+        setSelectedIds([])
+        await invalidate().catch(() => {})
+      }
+    } finally {
+      setBatchDeleting(false)
     }
   }
 
@@ -234,6 +348,19 @@ export default function ResourcePanel({
           </div>
         </div>
         <div className="stt-head-actions">
+          {canSwitchView && resource.canDelete !== false ? (
+            <button
+              type="button"
+              className={`btn btn-ghost btn-sm stt-batch-mode-btn${batchMode ? ' is-active' : ''}`}
+              aria-pressed={batchMode}
+              title={batchMode ? '退出批量管理' : '进入批量管理，可一次删除多张角色卡'}
+              disabled={batchDeleting}
+              onClick={toggleBatchMode}
+            >
+              <ListChecks size={14} />
+              {batchMode ? '完成批量' : '批量管理'}
+            </button>
+          ) : null}
           {onImport ? (
             <button
               type="button"
@@ -259,10 +386,7 @@ export default function ResourcePanel({
           <Search size={15} />
           <input
             value={search}
-            onChange={(event) => {
-              setSearch(event.target.value)
-              setPage(1)
-            }}
+            onChange={(event) => changeSearch(event.target.value)}
             placeholder={`搜索${resource.label}…`}
             aria-label={`搜索${resource.label}`}
           />
@@ -271,16 +395,37 @@ export default function ResourcePanel({
               type="button"
               className="stt-search-clear"
               aria-label="清空搜索"
-              onClick={() => {
-                setSearch('')
-                setPage(1)
-              }}
+              onClick={() => changeSearch('')}
             >
               <X size={14} />
             </button>
           ) : null}
         </div>
         <span className="stt-count">{search.trim() ? `${total} 条匹配` : `${total} 条`}</span>
+        {canSwitchView ? (
+          <div className="stt-view-switch" role="group" aria-label="角色卡视图模式">
+            <button
+              type="button"
+              className={`stt-view-switch-btn${viewMode === 'card' ? ' is-active' : ''}`}
+              aria-pressed={viewMode === 'card'}
+              title="卡片视图"
+              onClick={() => changeViewMode('card')}
+            >
+              <LayoutGrid size={14} />
+              卡片
+            </button>
+            <button
+              type="button"
+              className={`stt-view-switch-btn${viewMode === 'table' ? ' is-active' : ''}`}
+              aria-pressed={viewMode === 'table'}
+              title="表格视图"
+              onClick={() => changeViewMode('table')}
+            >
+              <Table2 size={14} />
+              表格
+            </button>
+          </div>
+        ) : null}
         <button
           type="button"
           className="icon-btn stt-refresh-btn"
@@ -291,6 +436,52 @@ export default function ResourcePanel({
           <RefreshCw size={15} className={listQuery.isFetching ? 'stt-spin' : ''} />
         </button>
       </div>
+
+      {batchMode ? (
+        <div className="stt-batch-bar" role="region" aria-label="角色卡批量管理">
+          <div className="stt-batch-bar-info">
+            <span className="stt-batch-bar-icon" aria-hidden="true">
+              <ListChecks size={15} />
+            </span>
+            <span className="stt-batch-bar-title">批量管理</span>
+            <span className="stt-batch-bar-count">
+              已选 {selectedIds.length} / {CHARACTER_BATCH_LIMIT} 张
+            </span>
+            <span className="stt-batch-bar-hint">
+              {selectedIds.some((id) => !pageIdSet.has(id))
+                ? '可跨页选择，批量删除会同时处理其他页已选项目'
+                : '点击卡片或表格行进行选择'}
+            </span>
+          </div>
+          <div className="stt-batch-bar-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!pageIds.length}
+              onClick={toggleSelectPage}
+            >
+              {allPageSelected ? '取消本页' : '选择本页'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!selectedIds.length}
+              onClick={clearSelection}
+            >
+              清空选择
+            </button>
+            <button
+              type="button"
+              className="btn stt-btn-danger-solid btn-sm"
+              disabled={!selectedIds.length || batchDeleting}
+              onClick={() => setBatchConfirmOpen(true)}
+            >
+              <Trash2 size={14} />
+              删除所选{selectedIds.length ? ` (${selectedIds.length})` : ''}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {error ? (
         <div className="stt-alert is-danger" role="alert">
@@ -328,10 +519,7 @@ export default function ResourcePanel({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => {
-                setSearch('')
-                setPage(1)
-              }}
+              onClick={() => changeSearch('')}
             >
               清空搜索
             </button>
@@ -344,18 +532,47 @@ export default function ResourcePanel({
         </div>
       ) : (
         <>
+          {showCharacterCards ? (
+            <CharacterCardGrid
+              items={list}
+              busy={busy}
+              canEdit={resource.canEdit !== false}
+              canDelete={resource.canDelete !== false}
+              selectable={batchMode}
+              selectedIdSet={selectedSet}
+              onToggleSelect={toggleSelectItem}
+              onEdit={(item) => setEditor({ mode: 'edit', item })}
+              onDelete={setPendingDelete}
+              onExport={onExport ? handleExport : undefined}
+            />
+          ) : (
           <div className="stt-table-wrap">
-          <table className={`stt-table stt-table-${resource.key}`}>
+          <table className={`stt-table stt-table-${resource.key}${batchMode ? ' is-batch' : ''}`}>
             <thead>
               <tr>
+                {batchMode ? (
+                  <th scope="col" className="stt-batch-col">
+                    <input
+                      ref={selectPageRef}
+                      type="checkbox"
+                      className="stt-batch-checkbox"
+                      checked={allPageSelected}
+                      aria-label={allPageSelected ? '取消选择本页角色卡' : '选择本页角色卡'}
+                      title={allPageSelected ? '取消选择本页' : '选择本页'}
+                      onChange={toggleSelectPage}
+                    />
+                  </th>
+                ) : null}
                 {resource.columns.map((column) => (
                   <th key={column.key} scope="col">
                     {column.label}
                   </th>
                 ))}
-                <th scope="col" className="stt-actions-col">
-                  操作
-                </th>
+                {batchMode ? null : (
+                  <th scope="col" className="stt-actions-col">
+                    操作
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -373,7 +590,26 @@ export default function ResourcePanel({
                   : ''
 
                 return (
-                  <tr key={item.id}>
+                  <tr
+                    key={item.id}
+                    className={
+                      batchMode
+                        ? `is-batch-row${selectedSet.has(item.id) ? ' is-selected' : ''}`
+                        : undefined
+                    }
+                    onClick={batchMode ? () => toggleSelectItem(item.id) : undefined}
+                  >
+                    {batchMode ? (
+                      <td className="stt-batch-col" onClick={(event) => event.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          className="stt-batch-checkbox"
+                          checked={selectedSet.has(item.id)}
+                          aria-label={`${selectedSet.has(item.id) ? '取消选择' : '选择'}${itemLabel(resource, item)}`}
+                          onChange={() => toggleSelectItem(item.id)}
+                        />
+                      </td>
+                    ) : null}
                     {resource.columns.map((column) => (
                       <td
                         key={column.key}
@@ -399,6 +635,7 @@ export default function ResourcePanel({
                         )}
                       </td>
                     ))}
+                    {batchMode ? null : (
                     <td className="stt-row-actions">
                       <div className="stt-row-actions-inner">
                         {resource.testable ? (
@@ -567,12 +804,14 @@ export default function ResourcePanel({
                         ) : null}
                       </div>
                     </td>
+                    )}
                   </tr>
                 )
               })}
             </tbody>
           </table>
           </div>
+          )}
           <PaginationBar
             page={page}
             lastPage={paged.lastPage}
@@ -636,6 +875,17 @@ export default function ResourcePanel({
           busy={deleting}
           onCancel={() => !deleting && setPendingDelete(null)}
           onConfirm={confirmDelete}
+        />
+      ) : null}
+
+      {batchConfirmOpen ? (
+        <ConfirmDialog
+          title="批量删除角色卡"
+          message={`确定删除选中的 ${selectedIds.length} 张角色卡吗？删除后将不再出现在管理台中。`}
+          confirmLabel={`删除 ${selectedIds.length} 张`}
+          busy={batchDeleting}
+          onCancel={() => !batchDeleting && setBatchConfirmOpen(false)}
+          onConfirm={confirmBatchDelete}
         />
       ) : null}
     </section>
