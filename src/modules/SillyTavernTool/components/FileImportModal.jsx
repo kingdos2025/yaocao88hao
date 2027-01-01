@@ -20,10 +20,12 @@ import {
   CHARACTER_FILE_ACCEPT,
   PRESET_FILE_ACCEPT,
   WORLDBOOK_FILE_ACCEPT,
+  buildCompactCharacterForm,
   formatFileSize,
   parseCharacterFile,
   parsePresetFile,
   parseWorldBookFile,
+  shouldUseCompactUpload,
 } from '../io'
 
 const KIND_CONFIG = {
@@ -370,7 +372,15 @@ export default function FileImportModal({ kind = 'character', onClose }) {
     setImportError('')
     try {
       if (kind === 'character') {
-        await adminApi.importCharacterFile(preview.file)
+        // 大文件先压缩卡数据、重编码头像再上传；小文件保持原样上传。
+        const compactForm = shouldUseCompactUpload(preview.file)
+          ? await buildCompactCharacterForm(preview)
+          : null
+        if (compactForm) {
+          await adminApi.importCharacterCompact(compactForm)
+        } else {
+          await adminApi.importCharacterFile(preview.file)
+        }
         toast(`角色卡「${preview.summary.name}」已导入`)
       } else if (kind === 'worldbook') {
         await adminApi.importWorldBook({ content: preview.rawText, name: preview.parsed.name })
@@ -382,7 +392,11 @@ export default function FileImportModal({ kind = 'character', onClose }) {
       await invalidateAdmin(queryClient)
       onClose?.()
     } catch (err) {
-      setImportError(err?.message || '导入失败，请稍后重试')
+      const message =
+        err?.code === 'TIMEOUT'
+          ? '上传超时：文件较大或当前网络较慢，请稍后重试'
+          : err?.message || '导入失败，请稍后重试'
+      setImportError(message)
     } finally {
       setImporting(false)
     }

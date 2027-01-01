@@ -5,5 +5,6 @@
 export * from './download'
 export * from './png'
 export * from './characterCard'
+export * from './compactCharacterUpload'
 export * from './worldBook'
 export * from './preset'

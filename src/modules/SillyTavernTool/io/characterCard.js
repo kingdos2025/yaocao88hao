@@ -4,6 +4,7 @@ import {
   downloadJson,
   fetchImageBytes,
   fileBaseName,
+  imageBytesToPngBytes,
   safeFileName,
   svgDataUrlToPngBytes,
 } from './download'
@@ -185,7 +186,12 @@ export async function exportCharacterCard(character, { worldBook = null, entries
   if (imageUrl) {
     try {
       const fetched = await fetchImageBytes(imageUrl)
-      if (isPngBytes(fetched)) basePng = fetched
+      if (isPngBytes(fetched)) {
+        basePng = fetched
+      } else {
+        // 紧凑上传后的头像可能是 JPEG / WebP，导出 PNG 角色卡前先转成 PNG 底图。
+        basePng = await imageBytesToPngBytes(fetched)
+      }
     } catch {
       // 图片加载失败（例如外链失效 / CORS），回退到占位图
       basePng = null

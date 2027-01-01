@@ -88,8 +88,11 @@ export const adminApi = {
   importCharacterFile: (file) => {
     const form = new FormData()
     form.append('file', file, file.name)
-    return post('/characters/import', form)
+    // 角色卡可能带内嵌世界书，上传 + 解析 + 入库耗时明显高于普通请求，放宽到 180 秒。
+    return post('/characters/import', form, { timeout: 180_000 })
   },
+  /** 大体积角色卡紧凑上传（gzip 压缩的卡 JSON + 可选 JPEG 头像） */
+  importCharacterCompact: (form) => post('/characters/import', form, { timeout: 180_000 }),
   /** 导入世界书 JSON 文本（SillyTavern / character_book 等格式，后端事务写入书与条目） */
   importWorldBook: (payload) => post('/world-books/import', payload),
   /** 上传封面 / 头像图片（multipart，scope: characters | worldbooks），返回 { url } */

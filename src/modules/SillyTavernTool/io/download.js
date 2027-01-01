@@ -80,3 +80,39 @@ export async function svgDataUrlToPngBytes(dataUrl, width = 360, height = 540) {
   if (!blob) throw new Error('占位图生成失败')
   return new Uint8Array(await blob.arrayBuffer())
 }
+
+/**
+ * 把浏览器可解码的图片字节（JPEG / WebP 等）转成 PNG 字节。
+ * 用于导出 PNG 角色卡时嵌入头像——紧凑上传后的头像可能是 JPEG，而 PNG 角色卡要求 PNG 底图。
+ */
+export async function imageBytesToPngBytes(bytes, mime = 'image/png') {
+  const blob = new Blob([bytes], { type: mime })
+  const url = URL.createObjectURL(blob)
+  try {
+    const image = new Image()
+    image.decoding = 'async'
+    image.src = url
+    if (typeof image.decode === 'function') {
+      await image.decode()
+    } else {
+      await new Promise((resolve, reject) => {
+        image.onload = resolve
+        image.onerror = () => reject(new Error('图片解码失败'))
+      })
+    }
+    const width = image.naturalWidth || image.width
+    const height = image.naturalHeight || image.height
+    if (!width || !height) throw new Error('图片尺寸无效')
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('当前浏览器不支持 Canvas')
+    context.drawImage(image, 0, 0, width, height)
+    const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!pngBlob) throw new Error('图片转换失败')
+    return new Uint8Array(await pngBlob.arrayBuffer())
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
