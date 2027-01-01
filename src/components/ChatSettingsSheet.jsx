@@ -5,6 +5,7 @@ import {
   BookOpenText,
   Check,
   Cpu,
+  Hash,
   Image as ImageIcon,
   Loader2,
   Pencil,
@@ -30,6 +31,8 @@ const TABS = [
 const MAX_PERSONAS = 20
 const NAME_MAX = 64
 const DESCRIPTION_MAX = 4000
+const DEFAULT_OUTPUT_MIN = 1024
+const DEFAULT_OUTPUT_MAX = 655355
 const NEW_PERSONA = '__new__'
 
 const uid = () => {
@@ -42,7 +45,7 @@ const uid = () => {
 
 /**
  * 对话设置抽屉：
- *  - 模型设置：文字模型（连接 / 预设 / 发散度）+ 图片模型 + 语音模型；
+ *  - 模型设置：文字模型（连接 / 预设 / 发散度 / 最大输出 Tokens）+ 图片模型 + 语音模型；
  *    图片 / 语音模型下方可勾选“在对话后自动生成图片 / 语音”（写入会话 context）
  *  - 我的人设：账号级多人设库（新增 / 编辑 / 删除 / 设为默认），并切换当前对话使用哪一个人设
  *  - 长期记忆：选择额外世界书（保存到当前会话 world_book_ids）
@@ -57,6 +60,7 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
   const [model, setModel] = useState('')
   const [connectionId, setConnectionId] = useState('')
   const [temperature, setTemperature] = useState(0.8)
+  const [maxOutputTokens, setMaxOutputTokens] = useState('4096')
   const [presetId, setPresetId] = useState('')
   const [worldBookIds, setWorldBookIds] = useState([])
   const [imageModel, setImageModel] = useState('')
@@ -80,6 +84,18 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
   const ttsModels = Array.isArray(mediaOptions?.tts_models) ? mediaOptions.tts_models : []
   const imageAvailable = Boolean(mediaOptions?.image_configured) && imageModels.length > 0
   const voiceAvailable = Boolean(mediaOptions?.tts_configured) && ttsModels.length > 0
+  const outputMin = Number(options?.limits?.max_output_tokens?.min) || DEFAULT_OUTPUT_MIN
+  const outputMax = Number(options?.limits?.max_output_tokens?.max) || DEFAULT_OUTPUT_MAX
+  const outputDefault = Number(options?.defaults?.max_output_tokens) || 4096
+  const clampOutputTokens = (value) => {
+    const num = Number(value)
+    if (!Number.isFinite(num)) return outputDefault
+    return Math.min(outputMax, Math.max(outputMin, Math.round(num)))
+  }
+  const presetMaxOutput = (preset) => {
+    const num = Number(preset?.max_output_tokens)
+    return Number.isFinite(num) && num > 0 ? num : null
+  }
 
   const personaReady = Array.isArray(preferences?.personas) || Array.isArray(options?.personas)
   const sourcePersonas = useMemo(() => {
@@ -115,6 +131,11 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
     setModel(sessionModel)
     setConnectionId(sessionConnection)
     setTemperature(Number(context.temperature ?? options?.defaults?.temperature ?? 0.8))
+    const sessionPreset = session?.presetId != null
+      ? presets.find((preset) => String(preset.id) === String(session.presetId))
+      : null
+    const initialMaxOutput = context.max_output_tokens ?? presetMaxOutput(sessionPreset) ?? outputDefault
+    setMaxOutputTokens(String(clampOutputTokens(initialMaxOutput)))
     setPresetId(session?.presetId != null ? String(session.presetId) : '')
     setWorldBookIds(Array.isArray(session?.worldBookIds) ? session.worldBookIds.map(String) : [])
     setImageModel(imageModels.includes(context.image_model) ? context.image_model : (imageModels[0] || ''))
@@ -334,6 +355,11 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
       setLocalError('还有正在编辑的人设尚未确定，请先完成或取消编辑。')
       return
     }
+    const parsedMaxOutput = Number(maxOutputTokens)
+    if (!Number.isInteger(parsedMaxOutput) || parsedMaxOutput < outputMin || parsedMaxOutput > outputMax) {
+      setLocalError(`最大输出 Tokens 需为 ${outputMin} – ${outputMax} 之间的整数。`)
+      return
+    }
     const finalDefaultId = personas.some((p) => p.id === activeDefaultId)
       ? activeDefaultId
       : (personas[0]?.id || '')
@@ -346,6 +372,7 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
         model: model || null,
         api_connection_id: connectionId ? Number(connectionId) : null,
         temperature: Number(temperature),
+        max_output_tokens: parsedMaxOutput,
         preset_id: presetId ? Number(presetId) : null,
         world_book_ids: worldBookIds.map(Number).filter((n) => Number.isFinite(n)),
         persona_id: finalSelectedId || null,
@@ -365,6 +392,14 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
         active_persona_id: finalDefaultId || null,
       },
     )
+  }
+
+  const handlePresetChange = (event) => {
+    const nextId = event.target.value
+    setPresetId(nextId)
+    const nextPreset = presets.find((preset) => String(preset.id) === String(nextId))
+    const nextMax = presetMaxOutput(nextPreset)
+    if (nextMax !== null) setMaxOutputTokens(String(clampOutputTokens(nextMax)))
   }
 
   return (
@@ -434,7 +469,7 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
                   <select
                     className="select cs-select"
                     value={presetId}
-                    onChange={(event) => setPresetId(event.target.value)}
+                    onChange={handlePresetChange}
                   >
                     <option value="">自动（角色卡默认预设 / 全局默认预设）</option>
                     {presets.map((preset) => (
@@ -468,6 +503,25 @@ export default function ChatSettingsSheet({ open, onOpenChange, options, prefere
                   />
                   <div className="cs-temp-scale"><span>0 · 严谨稳定</span><span>1 · 均衡</span><span>2 · 天马行空</span></div>
                 </div>
+
+                <label className="cs-field" htmlFor="cs-max-output-tokens">
+                  <span><Hash size={14} /> 最大输出 Tokens</span>
+                  <input
+                    id="cs-max-output-tokens"
+                    type="number"
+                    className="cs-input"
+                    min={outputMin}
+                    max={outputMax}
+                    step="1"
+                    inputMode="numeric"
+                    value={maxOutputTokens}
+                    onChange={(event) => setMaxOutputTokens(event.target.value)}
+                    disabled={saving}
+                  />
+                  <small>
+                    单次回复最多输出的 token 数（思考内容也计入），范围 {outputMin} – {outputMax}。数值越大，预授权积分可能越高；输入 + 输出不能超过模型的上下文窗口。
+                  </small>
+                </label>
 
                 <div className="cs-media-model" data-model-section="image">
                   <label className="cs-field">

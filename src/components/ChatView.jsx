@@ -593,6 +593,7 @@ export default function ChatView({ char, onBack }) {
           tts_model: sourceContext.tts_model || null,
           auto_image: Boolean(sourceContext.auto_image),
           auto_voice: Boolean(sourceContext.auto_voice),
+          max_output_tokens: sourceContext.max_output_tokens ?? null,
         },
       })
       setFallbackSession(mapSession(created))
