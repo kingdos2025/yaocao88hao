@@ -2039,7 +2039,8 @@
   background-repeat: no-repeat;
   background-position: center;
   background-size: cover;
-  opacity: 0.46;
+  /* 壁纸只保留极低对比度的氛围，浅色画面不能透过正文形成“白块” */
+  opacity: 0.12;
   transform: scale(1.03);
   pointer-events: none;
 }
@@ -2049,9 +2050,12 @@
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(180deg, rgba(10, 8, 18, 0.2) 0%, rgba(10, 8, 18, 0.48) 48%, rgba(10, 8, 18, 0.82) 100%),
-    radial-gradient(ellipse at top right, rgba(157, 134, 253, 0.16), transparent 62%);
+    linear-gradient(180deg, rgba(10, 8, 18, 0.86) 0%, rgba(10, 8, 18, 0.94) 46%, rgba(10, 8, 18, 0.98) 100%),
+    radial-gradient(ellipse at top right, rgba(157, 134, 253, 0.12), transparent 62%);
   pointer-events: none;
+}
+.bubble.is-ai.has-floor-wallpaper .streaming-md {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 8px rgba(0, 0, 0, 0.3);
 }
 
 /* ==================================================================
