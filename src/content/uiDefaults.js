@@ -1,16 +1,8 @@
 /**
  * 前端界面默认项（不涉及业务数据）：
- * - presetPrompts：对话页快捷提示词芯片；
  * - milestoneDays：任务中心「聊天里程碑」的星期缩写；
  * - settingsSections：设置页偏好项表单结构（字段与后端 users.preferences 对齐）。
  */
-
-export const presetPrompts = [
-  '（主动帮忙“整理”） “你衣服后面卷起来了。” （伸手去拉）',
-  '（故意提醒） “今天天气不错……你那边呢？”',
-  '（直接点破） “其实我早就注意到了。” （抬眼看着她）',
-  '（老实坐着，不说话） （认真听你讲完）',
-]
 
 export const milestoneDays = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 

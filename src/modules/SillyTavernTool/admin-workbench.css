@@ -118,6 +118,32 @@
   overflow: hidden;
   border-right: 1px solid var(--adm-border);
   background: var(--adm-sidebar-bg);
+  transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    flex-basis 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.adm-sidebar-toggle {
+  position: absolute;
+  top: 16px;
+  right: 12px;
+  z-index: 10;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #a8a0c2;
+  transition: background 0.15s, color 0.15s, transform 0.15s;
+}
+.adm-sidebar-toggle:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.adm-sidebar-toggle:active {
+  transform: scale(0.92);
 }
 
 .adm-brand {
@@ -352,6 +378,64 @@
   border-color: rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.05);
   color: #fff;
+}
+
+/* ---------------------- 桌面端收起为图标栏 ---------------------- */
+
+@media (min-width: 961px) {
+  .adm-sidebar[data-collapsed='true'] {
+    flex-basis: 76px;
+    width: 76px;
+  }
+  .adm-sidebar[data-collapsed='true'] .adm-sidebar-toggle {
+    position: static;
+    margin: 12px auto 0;
+  }
+  .adm-sidebar[data-collapsed='true'] .adm-brand {
+    justify-content: center;
+    padding: 0;
+  }
+  .adm-sidebar[data-collapsed='true'] .adm-brand-text,
+  .adm-sidebar[data-collapsed='true'] .adm-nav-title,
+  .adm-sidebar[data-collapsed='true'] .adm-nav-label,
+  .adm-sidebar[data-collapsed='true'] .adm-nav-count,
+  .adm-sidebar[data-collapsed='true'] .adm-user-info,
+  .adm-sidebar[data-collapsed='true'] .adm-site-link-text {
+    display: none;
+  }
+  .adm-sidebar[data-collapsed='true'] .adm-nav {
+    gap: 12px;
+    padding-right: 10px;
+    padding-left: 10px;
+    scrollbar-width: none;
+  }
+  .adm-sidebar[data-collapsed='true'] .adm-nav::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+  .adm-sidebar[data-collapsed='true'] .adm-nav-group + .adm-nav-group {
+    padding-top: 10px;
+    border-top: 1px solid var(--adm-border-soft);
+  }
+  .adm-sidebar[data-collapsed='true'] .adm-nav-item {
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+  }
+  .adm-sidebar[data-collapsed='true'] .adm-sidebar-foot {
+    align-items: center;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+  .adm-sidebar[data-collapsed='true'] .adm-user-card {
+    justify-content: center;
+    padding: 6px 0;
+  }
+  .adm-sidebar[data-collapsed='true'] .adm-site-link {
+    justify-content: center;
+    width: 40px;
+    padding: 0;
+  }
 }
 
 /* ----------------------------- 主区域 / 顶栏 ----------------------------- */
@@ -1236,6 +1320,9 @@
   .adm-sidebar-close {
     display: grid;
   }
+  .adm-sidebar-toggle {
+    display: none;
+  }
   .adm-scrim {
     position: fixed;
     inset: 0;
@@ -1358,7 +1445,8 @@
   .adm-core-card,
   .adm-core-foot svg,
   .adm-module-tile,
-  .adm-topbar-btn {
+  .adm-topbar-btn,
+  .adm-sidebar-toggle {
     transition: none;
   }
   .adm-core-card:hover,

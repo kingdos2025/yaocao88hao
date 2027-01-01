@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useId, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  Bug,
   Eye,
   Inbox,
   Loader2,
@@ -15,6 +16,7 @@ import { toast } from '../../../components/kit'
 import { adminApi } from '../../../api/admin'
 import { queryKeys } from '../../../api/queryKeys'
 import { resolveApiAsset } from '../../../config'
+import { adminSectionPath, navigate } from '../../../router'
 import { fmtDateTime } from '../schema'
 import { ConfirmDialog } from '../components/FormModal'
 import PaginationBar from '../components/PaginationBar'
@@ -52,7 +54,7 @@ function messageText(content) {
   return text || '（空消息）'
 }
 
-function ChatDetailModal({ detail, pendingDelete, onClose, onAskDelete }) {
+function ChatDetailModal({ detail, pendingDelete, onClose, onAskDelete, canViewDebugger }) {
   const titleId = `stt-chat-detail-${useId().replace(/:/g, '')}`
   const detailQuery = useQuery({
     queryKey: queryKeys.admin.chatDetail(detail.id),
@@ -244,6 +246,18 @@ function ChatDetailModal({ detail, pendingDelete, onClose, onAskDelete }) {
             彻底删除会物理清除会话及其全部消息，无法恢复，并写入审计日志。
           </span>
           <div className="stt-foot-actions">
+            {canViewDebugger ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => navigate(`${adminSectionPath('debugger')}?session=${session?.id}`)}
+                disabled={Boolean(pendingDelete)}
+                title="查看该会话每次调用 AI 模型的最终提示词"
+              >
+                <Bug size={14} />
+                提示词调试
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn btn-ghost"
@@ -268,7 +282,7 @@ function ChatDetailModal({ detail, pendingDelete, onClose, onAskDelete }) {
   )
 }
 
-export default function ChatManagerPanel() {
+export default function ChatManagerPanel({ canViewDebugger = false }) {
   const queryClient = useQueryClient()
   const [tabKey, setTabKey] = useState('all')
   const [search, setSearch] = useState('')
@@ -592,6 +606,7 @@ export default function ChatManagerPanel() {
         <ChatDetailModal
           detail={detail}
           pendingDelete={pendingDelete}
+          canViewDebugger={canViewDebugger}
           onClose={() => !pendingDelete && setDetail(null)}
           onAskDelete={setPendingDelete}
         />

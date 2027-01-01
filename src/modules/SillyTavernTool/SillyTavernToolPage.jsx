@@ -8,6 +8,7 @@ import ErrorBoundary from '../../app/ErrorBoundary'
 import AdminShell from './layout/AdminShell'
 import AuditPanel from './panels/AuditPanel'
 import ChatManagerPanel from './panels/ChatManagerPanel'
+import ChatDebuggerPanel from './panels/ChatDebuggerPanel'
 import Dashboard from './panels/Dashboard'
 import NotificationPanel from './panels/NotificationPanel'
 import UserWalletPanel from './panels/UserWalletPanel'
@@ -19,6 +20,7 @@ import { useAdminResources } from './hooks/useAdminResources'
 import { useAdminCounts } from './hooks/useAdminCounts'
 import { pagedAdminApi } from './apiPaged'
 import { exportCharacterCard, exportPreset, exportWorldBook } from './io'
+import { isSuperAdminUser } from './access'
 import { OVERVIEW_KEY, RESOURCES, resourcesForSection } from './schema'
 
 /** 侧栏计数覆盖的资源（与审计板块 key 对齐后为 audits） */
@@ -141,7 +143,9 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
   } else if (section === 'audit') {
     content = <AuditPanel logs={lists.audits} queryState={states.audits} />
   } else if (section === 'chats') {
-    content = <ChatManagerPanel />
+    content = <ChatManagerPanel canViewDebugger={isSuperAdminUser(user)} />
+  } else if (section === 'debugger') {
+    content = isSuperAdminUser(user) ? <ChatDebuggerPanel /> : null
   } else if (section === 'notifications') {
     content = <NotificationPanel users={lists.users} queryState={states.users} />
   } else if (section === 'worldbooks') {

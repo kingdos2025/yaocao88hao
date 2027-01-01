@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePersistentState } from '../../../hooks/usePersistentState'
 import AdminSidebar from './AdminSidebar'
 import AdminTopbar from './AdminTopbar'
 
@@ -19,6 +20,10 @@ export default function AdminShell({
   children,
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = usePersistentState(
+    'yc88.admin.sidebar.collapsed',
+    false,
+  )
 
   // 切换板块时自动收起移动端抽屉
   useEffect(() => {
@@ -34,6 +39,18 @@ export default function AdminShell({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [drawerOpen])
 
+  // 桌面端：Ctrl/Cmd+B 展开 / 收起侧栏，与前台侧栏保持一致
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
+        event.preventDefault()
+        setSidebarCollapsed((value) => !value)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [setSidebarCollapsed])
+
   return (
     <div className="adm-shell" data-drawer={drawerOpen ? 'open' : 'closed'}>
       <a className="adm-skip-link" href="#adm-content">
@@ -46,6 +63,8 @@ export default function AdminShell({
         user={user}
         onNavigate={onNavigate}
         onClose={() => setDrawerOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggle={() => setSidebarCollapsed((value) => !value)}
       />
 
       <button

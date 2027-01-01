@@ -1,4 +1,4 @@
-import { BellRing, LayoutDashboard, MessageSquareText, ScrollText } from 'lucide-react'
+import { BellRing, Bug, LayoutDashboard, MessageSquareText, ScrollText } from 'lucide-react'
 import { adminSectionPath } from '../../../router'
 import { RESOURCES } from './resources'
 
@@ -75,6 +75,15 @@ export const WORKBENCH_GROUPS = [
         countKey: 'chats',
       },
       resourceItem('billing-records', { label: '计费记录', group: '用户与系统', countKey: 'billing-records' }),
+      {
+        key: 'debugger',
+        label: '对话调试器',
+        icon: Bug,
+        description: '记录每次调用 AI 模型的最终提示词与请求参数（仅超级管理员可用）',
+        group: '用户与系统',
+        countKey: null,
+        superAdminOnly: true,
+      },
       {
         key: 'notifications',
         label: '发送通知',

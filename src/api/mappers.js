@@ -250,6 +250,7 @@ export function mapMessage(raw) {
     content: raw.content || '',
     createdAt: isoTime(raw.created_at) || Date.now(),
     status: raw.status,
+    error: raw.error || '',
     model: raw.model,
     meta: raw.meta || {},
     creations: Array.isArray(raw.creations) ? raw.creations.map(mapCreation) : [],

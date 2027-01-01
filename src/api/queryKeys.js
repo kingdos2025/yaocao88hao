@@ -42,6 +42,9 @@ export const queryKeys = {
     chatList: (params = {}) => ['admin', 'chats', params],
     /** 管理台对话详情 */
     chatDetail: (id) => ['admin', 'chat', String(id)],
+    /** 对话调试器：模型调用列表 / 单次调用详情 */
+    modelCallList: (params = {}) => ['admin', 'debugger', 'model-calls', params],
+    modelCallDetail: (id) => ['admin', 'debugger', 'model-call', String(id)],
   },
 }
 

@@ -124,6 +124,11 @@ export const adminApi = {
     get('/admin/chats', { query: { per_page: 20, ...params } }),
   adminChat: (id) => get(`/admin/chats/${id}`),
   forceDeleteChat: (id) => del(`/admin/chats/${id}`),
+
+  /* ---- 对话调试器（仅超级管理员；后端 super_admin 中间件二次校验） ---- */
+  modelCalls: (params = {}) =>
+    get('/admin/debugger/model-calls', { query: { per_page: 30, ...params } }),
+  modelCall: (id) => get(`/admin/debugger/model-calls/${id}`),
 }
 
 export default adminApi

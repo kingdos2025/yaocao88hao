@@ -21,7 +21,6 @@ import MessageActions from './MessageActions'
 import ChatSessionActions from './ChatSessionActions'
 import ChatActionMenu from './ChatActionMenu'
 import { navigate } from '../router'
-import { presetPrompts } from '../content/uiDefaults'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { toast } from './kit'
 import { chatsApi } from '../api/endpoints'
@@ -241,7 +240,7 @@ export default function ChatView({ char, onBack }) {
       .map((message, index) => ({
         id: String(message.id),
         index: index + 1,
-        preview: floorPreviewText(message.content),
+        preview: floorPreviewText(message.content || message.error || ''),
       })),
     [ordered],
   )
@@ -894,10 +893,10 @@ export default function ChatView({ char, onBack }) {
                 >
                   {m.role === 'user' ? (
                     <p className="whitespace-pre-wrap">{m.content}</p>
-                  ) : (
+                  ) : String(m.content || '').trim() ? (
                     <>
                       <StreamingMarkdown content={m.content} final />
-                      {/^\d+$/.test(String(m.id)) && String(m.content || '').trim() ? (
+                      {/^\d+$/.test(String(m.id)) ? (
                         <MessageActions
                           sessionId={sessionId}
                           message={m}
@@ -912,6 +911,11 @@ export default function ChatView({ char, onBack }) {
                         />
                       ) : null}
                     </>
+                  ) : (
+                    <p className="chat-empty-reply" role="note">
+                      {m.error ||
+                        '模型这次没有返回正文内容（可能只输出了思考过程）。请重新生成或更换模型后重试。'}
+                    </p>
                   )}
                 </div>
               </div>
@@ -987,28 +991,6 @@ export default function ChatView({ char, onBack }) {
               })}
             </div>
           </nav>
-        ) : null}
-
-        {/* 预设开场白（角色没有 first_mes 时展示快捷开场） */}
-        {ordered.length === 0 && !streaming && !hasAssistantMessages && session ? (
-          <div className="preset-row">
-            {presetPrompts.map((prompt) => (
-              <button
-                type="button"
-                key={prompt}
-                className="preset-chip"
-                onClick={() => {
-                  setInput(prompt)
-                  requestAnimationFrame(() => {
-                    resize()
-                    textareaRef.current?.focus()
-                  })
-                }}
-              >
-                {prompt}
-              </button>
-            ))}
-          </div>
         ) : null}
 
         {/* 输入区 */}

@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { Loader2, ShieldAlert } from 'lucide-react'
 import { useAuth } from '../../api/AuthProvider'
 import { adminSectionPath, navigate, useLocation } from '../../router'
-import { isAdminUser } from './access'
+import { isAdminUser, isSuperAdminUser } from './access'
 import {
   ADMIN_SECTION_MAP,
   resolveAdminSection,
@@ -23,7 +23,13 @@ export default function SillyTavernToolGate({ section: sectionParam = '' }) {
   const location = useLocation()
 
   const isAdmin = isAuthenticated && isAdminUser(user)
-  const section = isAdmin ? resolveAdminSection(sectionParam, location.search) : null
+  const resolvedSection = isAdmin ? resolveAdminSection(sectionParam, location.search) : null
+  // 超管专属板块：普通管理员直接访问也按 404 处理，不暴露任何入口（后端另有 super_admin 鉴权）。
+  const section =
+    resolvedSection &&
+    (!ADMIN_SECTION_MAP[resolvedSection]?.superAdminOnly || isSuperAdminUser(user))
+      ? resolvedSection
+      : null
   const legacyTabLink = shouldCanonicalizeLegacyTab(sectionParam, location.search)
 
   // 旧版 /admin/sillytavern-tool?tab=xxx → /admin/sillytavern-tool/xxx
