@@ -10,6 +10,7 @@ import AuditPanel from './panels/AuditPanel'
 import ChatManagerPanel from './panels/ChatManagerPanel'
 import ChatDebuggerPanel from './panels/ChatDebuggerPanel'
 import Dashboard from './panels/Dashboard'
+import ImagePromptSettingPanel from './panels/ImagePromptSettingPanel'
 import NotificationPanel from './panels/NotificationPanel'
 import UserWalletPanel from './panels/UserWalletPanel'
 import WorldBookEntriesPanel from './panels/WorldBookEntriesPanel'
@@ -148,6 +149,13 @@ export default function SillyTavernToolPage({ user, section = OVERVIEW_KEY }) {
     content = isSuperAdminUser(user) ? <ChatDebuggerPanel /> : null
   } else if (section === 'notifications') {
     content = <NotificationPanel users={lists.users} queryState={states.users} />
+  } else if (section === 'image-prompt') {
+    content = (
+      <ImagePromptSettingPanel
+        connections={lists.connections}
+        queryState={states.connections}
+      />
+    )
   } else if (section === 'worldbooks') {
     content = activeBook ? (
       <WorldBookEntriesPanel

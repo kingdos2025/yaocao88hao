@@ -32,6 +32,7 @@ const STATUS_META = {
 const TYPE_LABELS = {
   send: '发送消息',
   regenerate: '重新生成',
+  image_prompt: '生图提示词编译',
 }
 
 const ROLE_LABELS = {
@@ -238,7 +239,9 @@ function CallDetailModal({ callId, onClose }) {
               <div className="stt-debug-detail-note">
                 <ShieldCheck size={14} />
                 <span>
-                  以下为实际发往上游模型的请求快照与本次返回的完整输出：提示词已包含角色卡、世界书、预设与历史消息组装后的最终结果；输出可能为部分内容（例如失败或手动停止）。
+                  {call.call_type === 'image_prompt'
+                    ? '以下为生图提示词编译实际发往上游模型的请求快照与本次返回的完整输出：提示词包含固定的导演规则、角色外观锚点、当前角色档案、目标回复与最近对话；输出可能为空或解析失败，因此本次编译仍可能报错。'
+                    : '以下为实际发往上游模型的请求快照与本次返回的完整输出：提示词已包含角色卡、世界书、预设与历史消息组装后的最终结果；输出可能为部分内容（例如失败或手动停止）。'}
                 </span>
               </div>
 
@@ -565,7 +568,7 @@ export default function ChatDebuggerPanel() {
               </span>
             </h2>
             <p className="stt-panel-desc">
-              记录每一次真实调用 AI 模型的最终提示词、请求参数、完整输出与结果摘要；便于排查预设、世界书与历史消息的组装问题，也能对照查看模型实际返回了什么。
+              记录对话发送、重新生成与生图提示词编译每一次真实调用 AI 模型的最终提示词、请求参数、完整输出与结果摘要；便于排查预设、世界书、历史消息与生图标签的组装问题，也能对照查看模型实际返回了什么。
             </p>
           </div>
         </div>
@@ -679,8 +682,8 @@ export default function ChatDebuggerPanel() {
             <h3 className="stt-empty-title">{activeFilters ? '没有匹配的模型调用' : '暂无模型调用记录'}</h3>
             <p className="stt-empty-desc">
               {activeFilters
-                ? '换个关键词或筛选条件试试。新记录会在下一次发送消息或重新生成时产生。'
-                : '用户发送消息或重新生成回复后，这里会记录实际发往 AI 模型的最终提示词和请求参数。'}
+                ? '换个关键词或筛选条件试试。新记录会在下一次发送消息、重新生成或编译生图提示词时产生。'
+                : '用户发送消息、重新生成回复或编译生图提示词后，这里会记录实际发往 AI 模型的最终提示词、请求参数和完整输出。'}
             </p>
           </div>
         ) : null

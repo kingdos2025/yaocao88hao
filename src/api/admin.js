@@ -172,6 +172,10 @@ export const adminApi = {
   modelCalls: (params = {}) =>
     get('/admin/debugger/model-calls', { query: { per_page: 30, ...params } }),
   modelCall: (id) => get(`/admin/debugger/model-calls/${id}`),
+
+  /* ---- 生图提示词编译模型来源设置 ---- */
+  imagePromptSetting: () => get('/admin/image-prompt-setting'),
+  updateImagePromptSetting: (payload) => put('/admin/image-prompt-setting', payload),
 }
 
 export default adminApi

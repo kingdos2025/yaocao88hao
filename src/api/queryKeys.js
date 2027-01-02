@@ -45,6 +45,8 @@ export const queryKeys = {
     /** 对话调试器：模型调用列表 / 单次调用详情 */
     modelCallList: (params = {}) => ['admin', 'debugger', 'model-calls', params],
     modelCallDetail: (id) => ['admin', 'debugger', 'model-call', String(id)],
+    /** 生图提示词编译模型来源设置 */
+    imagePromptSetting: ['admin', 'image-prompt-setting'],
   },
 }
 

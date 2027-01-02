@@ -1,4 +1,4 @@
-import { BellRing, Bug, LayoutDashboard, MessageSquareText, ScrollText } from 'lucide-react'
+import { BellRing, Bug, LayoutDashboard, MessageSquareText, ScrollText, Sparkles } from 'lucide-react'
 import { adminSectionPath } from '../../../router'
 import { RESOURCES } from './resources'
 
@@ -50,6 +50,14 @@ export const WORKBENCH_GROUPS = [
       resourceItem('connections', { label: '对话模型管理', group: '核心配置' }),
       resourceItem('image-models', { label: '生图模型管理', group: '核心配置' }),
       resourceItem('tts-models', { label: 'TTS模型管理', group: '核心配置' }),
+      {
+        key: 'image-prompt',
+        label: '生图提示词设置',
+        icon: Sparkles,
+        description: '生图提示词编译默认跟随会话当前模型，也可切换为固定的自定义服务商与模型',
+        group: '核心配置',
+        countKey: null,
+      },
     ],
   },
   {
@@ -166,6 +174,7 @@ export function resourcesForSection(section) {
   if (section === OVERVIEW_KEY) return OVERVIEW_RESOURCE_KEYS
   if (section === 'notifications') return ['users']
   if (section === 'audit') return ['audits']
+  if (section === 'image-prompt') return ['connections']
   if (RESOURCES[section]) {
     return [section, ...(RESOURCE_DEPENDENCIES[section] || [])]
   }
