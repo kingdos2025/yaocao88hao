@@ -93,6 +93,22 @@ test('applyMvuPatches supports upsert, delta, arrays, remove and lenient warning
   assert.ok(result.display['对象.键'].includes('已删除'))
 })
 
+test('applyMvuPatches bootstraps preinitialized kink experience nodes for first delta', () => {
+  const result = applyMvuPatches(
+    { 主角: { 快感状态: { 快感值: 0, 污染度: 0 } } },
+    [
+      { op: 'delta', path: '/主角/快感状态/性癖/胸部开发/经验', value: 15 },
+      { op: 'delta', path: '/主角/快感状态/性癖/爱抚&前戏/经验', value: 10 },
+    ],
+  )
+
+  assert.deepEqual(result.warnings, [])
+  assert.equal(result.applied, 2)
+  assert.deepEqual(result.state.主角.快感状态.性癖.胸部开发, { 经验: 15, 等级: 0 })
+  assert.deepEqual(result.state.主角.快感状态.性癖['爱抚&前戏'], { 经验: 10, 等级: 0 })
+  assert.match(result.display['主角.快感状态.性癖.胸部开发.经验'], /∅ → 15/)
+})
+
 test('legacy messages rebuild cumulative state on the client', () => {
   const messages = [
     {

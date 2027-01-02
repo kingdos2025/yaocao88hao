@@ -235,8 +235,29 @@ function cloneJson(value) {
   }
 }
 
+function isKinkExperiencePath(segments) {
+  return (
+    segments.length === 5 &&
+    segments[0] === '主角' &&
+    segments[1] === '快感状态' &&
+    segments[2] === '性癖' &&
+    segments[3] !== '' &&
+    segments[4] === '经验'
+  )
+}
+
+function seedKinkNode(root, segments) {
+  const parentSegments = segments.slice(0, -1)
+  const parent = getAt(root, parentSegments)
+  const node = isObject(parent.value) ? structuredCloneValue(parent.value) : {}
+  if (!('经验' in node)) node['经验'] = 0
+  if (!('等级' in node)) node['等级'] = 0
+  return setAt(root, parentSegments, node, { lenient: true })
+}
+
 /**
- * 与后端一致的宽松补丁应用：replace 允许首次创建路径；delta 目标缺失/非数字时跳过并记录警告。
+ * 与后端一致的宽松补丁应用：replace 允许首次创建路径；角色卡 schema 预置但快照缺失的
+ * 性癖经验节点首次 delta 时按 0 自动创建；其余缺失/非数字 delta 目标跳过并记录警告。
  */
 export function applyMvuPatches(state, patches, { lenient = true } = {}) {
   let working = cloneJson(state)
@@ -279,13 +300,24 @@ export function applyMvuPatches(state, patches, { lenient = true } = {}) {
         }
         case 'delta': {
           const old = getAt(working, segments)
-          if (!old.exists || typeof old.value !== 'number' || !Number.isFinite(old.value)) {
+          let baseline = old.value
+          let bootstrapped = false
+          if (!old.exists && lenient && isKinkExperiencePath(segments)) {
+            working = seedKinkNode(working, segments)
+            baseline = 0
+            bootstrapped = true
+          }
+          if (
+            (!old.exists && !bootstrapped) ||
+            typeof baseline !== 'number' ||
+            !Number.isFinite(baseline)
+          ) {
             warnings.push(`第 ${index + 1} 条 delta 目标不存在或不是数值：${path}`)
             return
           }
-          const next = old.value + operation.value
+          const next = baseline + operation.value
           working = setAt(working, segments, next, { lenient })
-          record(segments, old.value, true, next, operation.value)
+          record(segments, baseline, old.exists, next, operation.value)
           break
         }
         case 'add':
