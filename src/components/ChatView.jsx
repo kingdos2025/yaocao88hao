@@ -962,7 +962,7 @@ export default function ChatView({ char, onBack }) {
                       <span className="chat-thinking-orb" aria-hidden="true" />
                       <span className="chat-thinking-copy">
                         <b>
-                          {regeneratingId != null ? 'AI 正在重新思考中' : 'AI 正在思考中'}
+                          {regeneratingId != null ? '角色正在重新思考中' : '角色正在思考中'}
                           <span className="typing" aria-hidden="true">
                             <i />
                             <i />
@@ -972,11 +972,11 @@ export default function ChatView({ char, onBack }) {
                         <small>
                           {thinkingPhase === 'reasoning'
                             ? thinkingSeconds >= 3
-                              ? `模型正在深入思考，已用时 ${thinkingSeconds} 秒；可点击右下角停止`
-                              : '模型已进入思考模式，正在推理，请稍候…'
+                              ? `角色正在深入思考，已用时 ${thinkingSeconds} 秒；可点击右下角停止`
+                              : '角色正在认真思考，请稍候…'
                             : thinkingSeconds >= 3
-                              ? `已等待 ${thinkingSeconds} 秒，模型响应可能较慢，可点击右下角停止`
-                              : '已收到你的消息，正在等待模型首次响应…'}
+                              ? `已等待 ${thinkingSeconds} 秒，角色回应可能较慢，可点击右下角停止`
+                              : '已收到你的消息，正在等待角色回应…'}
                         </small>
                       </span>
                     </span>

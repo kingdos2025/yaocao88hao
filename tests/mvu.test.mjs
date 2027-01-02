@@ -139,3 +139,25 @@ test('server snapshots are authoritative when provided', () => {
   assert.equal(items[0].mvu.state_after.主角.魔力, 999)
   assert.equal(items[0].mvu.display['主角.魔力'], '服务端结果')
 })
+
+test('once state exists, a later reply without UpdateVariable keeps the status panel alive', () => {
+  const { items, lastAssistantId } = decorateMvuMessages([
+    { id: 1, role: 'assistant', content: '开场白。' },
+    {
+      id: 2,
+      role: 'assistant',
+      content: '第一轮。\n<UpdateVariable><JSONPatch>[{ "op": "replace", "path": "/主角/魔力", "value": 100 }]</JSONPatch></UpdateVariable>',
+    },
+    { id: 3, role: 'assistant', content: '第二轮正文，模型没有输出变量块。' },
+  ])
+
+  assert.equal(items[0].mvu, undefined)
+  assert.equal(items[1].mvu.has_update, true)
+  assert.equal(items[1].mvu.state_after.主角.魔力, 100)
+  assert.equal(items[2].content, '第二轮正文，模型没有输出变量块。')
+  assert.equal(items[2].mvu.has_update, false)
+  assert.equal(items[2].mvu.carried_forward, true)
+  assert.equal(items[2].mvu.state_after.主角.魔力, 100)
+  assert.deepEqual(items[2].mvu.display, {})
+  assert.equal(lastAssistantId, '3')
+})

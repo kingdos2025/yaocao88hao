@@ -457,7 +457,26 @@ export function decorateMvuMessages(messages) {
 
     const parsed = parseMvuContent(raw)
     if (!parsed.hasUpdate) {
-      items.push(message)
+      if (Object.keys(state).length) {
+        // 本轮没有变量块时沿用上一轮状态，角色档案不能因为模型漏输出就整块消失。
+        items.push({
+          ...message,
+          mvu: {
+            has_update: false,
+            analysis: '',
+            patches: [],
+            warnings: [],
+            applied: 0,
+            display: {},
+            state_after: cloneJson(state),
+            carried_forward: true,
+            local_only: true,
+          },
+        })
+        lastAssistantId = String(message.id)
+      } else {
+        items.push(message)
+      }
       continue
     }
 

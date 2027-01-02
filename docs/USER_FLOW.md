@@ -12,7 +12,7 @@
 | 任务 | 真实任务列表 / 每日聊天进度 / 北京时间重置倒计时 / 签到 / 领取奖励 / “去完成”行动入口；已完成任务可折叠展开；错误可重试 | `GET /tasks`、`POST /tasks/sign-in`、`POST /tasks/{id}/claim`、`GET /tasks/{id}/progress` |
 | 开始对话 | 给自己可见的角色自动建会话并落库显示角色 `first_mes` 开场白（替换 `{{char}}` / `{{user}}` 等变量）；可保留同一角色的多个会话并在聊天记录栏切换 | `POST /chats`、`GET /chats`、`GET /chats/{id}/messages` |
 | 对话设置 | “模型与设置”底部抽屉：**模型设置** tab（文字模型 + 图片模型 + 语音模型，图片 / 语音模型下各有“在对话后自动生成图片 / 语音”勾选）、提示词预设、Temperature 0–2（步进 0.05）、**我的人设库（最多 20 个账号级人设，可新建 / 编辑 / 删除 / 设为默认；每段对话独立切换当前使用的人设）**、长期记忆（多选额外世界书，写入会话 `world_book_ids`） | `GET /chat/options`、`GET /media/options`、`PATCH/PUT /chats/{id}`、`PUT /preferences` |
-| AI 回话 | SSE 流式发送；**发送后立即在用户消息下方显示“AI 正在思考中”占位（旋转圆环 + 三点动画 + 等待/深入思考阶段文案 + 超过 3 秒显示已用时与停止提示），正文首 token 到达后自动切换为流式正文**；真实“停止生成”（调用后端 stop，写入共享取消标记，服务端中断上游并保存部分回复）；重新生成最后一轮（保留用户消息，删除其后的助手消息并重生成）；撤回最后一轮（删除最后一轮用户消息与助手回复，输入回填输入框）；新建 / 删除对话；**AI 回复楼层壁纸（初始角色封面，生成配图楼层切换为该图，未生成配图楼层继承上一层）+ 自动生成语音后自动播放朗读** | `POST /chats/{id}/messages`、`POST /chats/{id}/stop`、`POST /chats/{id}/regenerate`、`DELETE /chats/{id}/messages/last`、`DELETE /chats/{id}`、`POST /chats/{id}/messages/{message}/image`、`POST /chats/{id}/messages/{message}/voice` |
+| AI 回话 | SSE 流式发送；**发送后立即在用户消息下方显示“角色正在思考中”占位（旋转圆环 + 三点动画 + 等待/深入思考阶段文案 + 超过 3 秒显示已用时与停止提示），正文首 token 到达后自动切换为流式正文**；真实“停止生成”（调用后端 stop，写入共享取消标记，服务端中断上游并保存部分回复）；重新生成最后一轮（保留用户消息，删除其后的助手消息并重生成）；撤回最后一轮（删除最后一轮用户消息与助手回复，输入回填输入框）；新建 / 删除对话；**AI 回复楼层壁纸（初始角色封面，生成配图楼层切换为该图，未生成配图楼层继承上一层）+ 自动生成语音后自动播放朗读** | `POST /chats/{id}/messages`、`POST /chats/{id}/stop`、`POST /chats/{id}/regenerate`、`DELETE /chats/{id}/messages/last`、`DELETE /chats/{id}`、`POST /chats/{id}/messages/{message}/image`、`POST /chats/{id}/messages/{message}/voice` |
 | 对话楼层定位条 | 对话窗口右侧悬浮刻度导航（类似 DeepSeek 网页版）：每个助手回复楼层（含初始欢迎语）一个短横线刻度，当前阅读楼层为更宽的紫色高亮条；点击刻度平滑滚动到对应楼层，滚动时自动更新当前楼层并支持底部规则；只有 1 个楼层时隐藏，楼层多时定位条自身可滚动 | 前端本地计算（无新增接口） |
 | AI 生图 / 生语音 | 对话页“AI 创作”底部抽屉：生成配图（模型 / 比例 / 提示词优化）与生成语音（音色 / TTS 模型 / 语速 / 格式），使用后台图片/TTS 连接与 `/media/options` 下发的选项，生成结果即时展示；AI 回复气泡的“朗读”使用 `resolveApiAsset` 拼接后端媒体 URL，修复跨源 404 | `GET /media/options`、`POST /images/generate`、`POST /voices/generate`、`GET /media/voices/{file}` |
 | 用户级角色创建 | 所有已登录用户都可以在工作室创建 / 编辑 / 删除自己的角色卡；编辑页支持回填、标签同步、本地封面图片上传（≤8MB，JPG/PNG/WebP/GIF）、草稿 / 仅链接可见 / 私密 / 公开可见性；发布前校验名称、至少 32 字创作者备注、描述或开场白；发布保留所选可见性，不再强制 public；草稿仅自己可见，同租户他人不能读写 / 编辑 / 发布别人的私密角色 | `POST /uploads/image`、`POST /characters`、`PUT /characters/{id}`、`POST /characters/{id}/publish`、`POST /characters/{id}/unpublish`、`DELETE /characters/{id}` |
@@ -131,11 +131,11 @@
 **前端行为（`src/components/ChatView.jsx`、`src/styles/flow-extras.css`）**
 
 - 新增独立的 `generating` 状态：点击发送 / 重新生成后立即置为 true，直到请求结束（正文流结束、报错、停止、中止）才复位；`streaming = generating || stream.isStreaming` 统一驱动气泡、停止按钮、工具按钮禁用与输入框占位。
-- 发送消息后，在乐观显示的用户气泡下方立即插入 AI 思考占位气泡：旋转圆环 + “AI 正在思考中”+ 三点动画；`role="status" aria-live="polite"` 便于读屏播报。输入框 placeholder 切为“正在生成回复…”，右下角按钮变为“停止生成”（方形图标），重新生成时标题为“AI 正在重新思考中”。
+- 发送消息后，在乐观显示的用户气泡下方立即插入角色思考占位气泡：旋转圆环 + “角色正在思考中”+ 三点动画；`role="status" aria-live="polite"` 便于读屏播报。输入框 placeholder 切为“正在生成回复…”，右下角按钮变为“停止生成”（方形图标），重新生成时标题为“角色正在重新思考中”。
 - 阶段文案：
-  - 等待阶段：`已收到你的消息，正在等待模型首次响应…`
-  - 后端检测到模型返回 `reasoning_content`（深度思考模式）：`模型已进入思考模式，正在推理，请稍候…`（仅阶段提示，**不向前端展示推理正文**）
-  - 等待 ≥ 3 秒：普通等待显示 `已等待 N 秒，模型响应可能较慢，可点击右下角停止`；深度思考显示 `模型正在深入思考，已用时 N 秒；可点击右下角停止`（每 0.5 秒更新计时）
+  - 等待阶段：`已收到你的消息，正在等待角色回应…`
+  - 后端检测到模型返回 `reasoning_content`（深度思考模式）：`角色正在认真思考，请稍候…`（仅阶段提示，**不向前端展示推理正文**）
+  - 等待 ≥ 3 秒：普通等待显示 `已等待 N 秒，角色回应可能较慢，可点击右下角停止`；深度思考显示 `角色正在深入思考，已用时 N 秒；可点击右下角停止`（每 0.5 秒更新计时）
 - 首个正文 `delta` 到来后，占位自动替换为流式正文与光标；结束后占位与停止状态一并消失，消息正常落库刷新。
 
 **后端 SSE（`ChatController::relayUpstream`，提交 `7c9b527`）**
@@ -342,7 +342,7 @@
 
 - 对话 / 翻译原始积分：`(未缓存输入 × 输入价 + 缓存命中 × 缓存读取价 + 缓存写入 × 缓存写入价 + 输出 × 输出价) ÷ 5`；`token_points_divisor=5`。1 积分仍为 $0.0001，`US$1 = 10,000 积分`，不再除 100 再乘 10,000。
 - 最终扣分：恢复并保留 **向上取整到 100 的倍数、最低 100 积分**（`point_step=100`、`minimum_points=100`）；价格快照写入 `token_points_divisor=5 / point_step=100 / minimum_points=100`，历史记录保持各自快照。更新提交 `10aa865`。
-- **不冻结资金**（`58df34b`，迁移 `2026_12_22_020000_add_estimated_points_to_ai_billing_records.php`）：调用前不再写 `wallet_accounts.locked_coins / locked_diamonds`、不增加 `coin_lots.locked_amount`、不扣余额，`held_coins / held_diamonds / held_credit_points` 新记录均为 0；只按正常输入估算 + `max_tokens` 输出估算（`÷5` 后按 100 向上取整）写入 `ai_billing_records.estimated_points`，作为在途预计敞口做并发额度校验（不是冻结）。仍要求至少 1 积分可用余额，且 `可用余额 + 500 透支额度 - 在途预计敞口 ≥ 本次预计消耗`，不足则直接拦截、不调用上游、不扣款、不生成计费记录；文案为“本次预计最多需消耗 X 积分…剩余可透支额度 Y 积分，还差 Z 积分”，不再出现“冻结/预授权”。
+- **不冻结资金**（`58df34b`，迁移 `2026_12_22_020000_add_estimated_points_to_ai_billing_records.php`）：调用前不再写 `wallet_accounts.locked_coins / locked_diamonds`、不增加 `coin_lots.locked_amount`、不扣余额，`held_coins / held_diamonds / held_credit_points` 新记录均为 0。**2027-01-02 调整后**：文字生成只要求当前实际可用积分 > 0 且无透支欠款，不再按 `messages + max_tokens` 预估值拦截，也不再生成预估敞口；文字待结算记录 `estimated_points=0`，完成后按真实 usage 扣款。固定单价的生图 / 语音仍按“可用余额 + 500 透支额度 ≥ 本次固定成本”校验，生图 / 语音提示改为“本次需要 X 积分…剩余可透支额度 Y 积分，还差 Z 积分”。
 - 回复完成后按真实 usage 结算：直接从可用金币批次（FEFO）→ 可用钻石扣除实际积分（按实际值向上取整 100 倍数）；仍不足的部分记入 `wallet_accounts.billing_debt` / `ai_billing_records.overdraft_points`，小额透支上限 `overdraft_limit_points=500`（$0.05），超过上限才记 `uncovered_points`。上游失败 / 取消仅把记录标为 `released`，不涉及资金退回。超时仅在真的 180 秒超时结算时收取「输入 token 积分 + 500 积分」（100 取整）。
 - 存在未结清透支欠款时，新 AI 调用直接提示“您有 X 积分透支欠款，充值或完成任务领取积分会自动抵扣；结清后才能继续使用 AI”并拦截，不产生计费记录；充值 / 签到 / 任务奖励 / 后台调增到账（`WalletService::credit`）及查看 `/wallet` 时自动用可用余额抵扣欠款（金币批次 FEFO → 钻石），写钱包流水“AI 计费 · 透支欠款抵扣”。
 - 修复 `applySettlement` 超冻结补扣钻石时把本次已消耗的 `held_diamonds` 重复计为可用余额的问题，保证 `charged_coins + charged_diamonds + overdraft_points = rounded_points`、`uncovered_points=0`（在透支额度内）。
@@ -360,6 +360,8 @@
 - 个人页钱包卡片改为“可用积分 / 限时积分（金币）”；`GET /wallet` 新增 `billing_debt`、`available_points`、`overdraft_limit_points`，`UserResource.wallet` 带 `billing_debt`。
 
 **验证（生产 API + 本地 Vite，2026-12-22）**
+
+> 以下为 2026-12-22 当时策略的历史回归记录；其中“按预计消耗拦截文字消息”已被 2027-01-02 的调整取代。
 
 - 后端提交 `9f3a584`（口径/去超时冻结/透支）、`92eb5bb`（结算变量修复）、`f06c9af`（补扣钻石去重）、`10aa865`（恢复 100 取整）、`766eb1e`（小额透支上限改 500）、`58df34b`（取消资金冻结、按实际用量直扣）、`ead7f6e`（清理临时迁移入口）、`855f22c`（文档）；前端 `fb53be4`（积分文案/顶栏/会员中心/个人页）、`e16aadd`（会员中心 100 取整说明）、`6952fb5`（会员中心默认上限 500）、`23a34c0`（不冻结文案）。后端 PHP 语法检查通过，`npm run build` 通过。
 - 生产 API 回归 **52 / 52 通过**：
