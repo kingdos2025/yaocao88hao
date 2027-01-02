@@ -21,8 +21,10 @@ export const deepClone = (value) => {
   return JSON.parse(JSON.stringify(value))
 }
 
-/** SillyTavern 的全局默认顺序组使用的虚拟角色 id（后端 PromptAssemblyService 会优先匹配角色 id，再回退到 100000） */
+/** 新建顺序组默认沿用旧版虚拟角色 id；导入的标准 SillyTavern 预设使用 100001 */
 export const GLOBAL_PROMPT_GROUP_ID = 100000
+/** SillyTavern Chat Completion 的全局默认顺序组 id */
+export const ST_GLOBAL_PROMPT_GROUP_ID = 100001
 
 /* ------------------------------------------------------------------ */
 /* 参数描述                                                           */
@@ -640,10 +642,18 @@ export function buildPresetPayload(state) {
 /* 列表摘要                                                           */
 /* ------------------------------------------------------------------ */
 
-/** 选取实际生效的顺序组：全局 #100000 优先，否则第一组（与后端回退逻辑一致） */
+/**
+ * 选取实际生效的顺序组：ST 全局 #100001 → 旧版全局 #100000 → 第一组。
+ * 与后端 PromptAssemblyService 的回退顺序保持一致。
+ */
 export const activeOrderGroup = (groups) => {
   const list = Array.isArray(groups) ? groups : []
-  return list.find((group) => String(group.character_id) === String(GLOBAL_PROMPT_GROUP_ID)) || list[0] || null
+  return (
+    list.find((group) => String(group.character_id) === String(ST_GLOBAL_PROMPT_GROUP_ID)) ||
+    list.find((group) => String(group.character_id) === String(GLOBAL_PROMPT_GROUP_ID)) ||
+    list[0] ||
+    null
+  )
 }
 
 /** 列表页摘要：提示词启用数量、采样参数数量 */
@@ -670,7 +680,9 @@ export function summarizePreset(preset) {
 export const groupLabel = (group, index) => {
   if (!group) return `顺序组 ${index + 1}`
   const id = group.character_id
-  return String(id) === String(GLOBAL_PROMPT_GROUP_ID) ? '全局默认顺序 (#100000)' : `角色专属顺序 (#${id ?? '未知'})`
+  if (String(id) === String(ST_GLOBAL_PROMPT_GROUP_ID)) return '全局默认顺序 (#100001)'
+  if (String(id) === String(GLOBAL_PROMPT_GROUP_ID)) return '全局默认顺序 (#100000)'
+  return `角色专属顺序 (#${id ?? '未知'})`
 }
 
 export { newPromptIdentifier }

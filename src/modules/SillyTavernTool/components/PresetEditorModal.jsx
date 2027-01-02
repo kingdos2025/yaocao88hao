@@ -24,6 +24,7 @@ import {
   LENGTH_PARAMS,
   ROLE_OPTIONS,
   SAMPLING_PARAMS,
+  activeOrderGroup,
   buildPresetPayload,
   canDeletePrompt,
   canDuplicatePrompt,
@@ -373,9 +374,8 @@ export default function PresetEditorModal({ mode = 'create', item = null, ctx = 
   const [state, setState] = useState(() => editorStateFromPreset(item, mode))
   const [activeTab, setActiveTab] = useState('params')
   const [activeGroupIndex, setActiveGroupIndex] = useState(() => {
-    const index = state.groups.findIndex(
-      (group) => String(group.character_id) === '100000',
-    )
+    const active = activeOrderGroup(state.groups)
+    const index = state.groups.indexOf(active)
     return index >= 0 ? index : 0
   })
   const [expandedPrompt, setExpandedPrompt] = useState(null)
@@ -1056,8 +1056,8 @@ export default function PresetEditorModal({ mode = 'create', item = null, ctx = 
                     </span>
                     <small>
                       {state.groups.length > 1
-                        ? '聊天时优先匹配角色专属顺序组，其次匹配 #100000 全局组，否则使用第一组。'
-                        : '聊天时优先匹配角色专属组，其次使用 #100000 全局组；只有一个组时直接使用该组。'}
+                        ? '聊天时优先匹配角色专属顺序组，其次匹配 #100001（ST 标准）或 #100000（旧版）全局组，否则使用第一组。'
+                        : '聊天时优先匹配角色专属组，其次使用 #100001（ST 标准）或 #100000（旧版）全局组；只有一个组时直接使用该组。'}
                     </small>
                   </div>
                 </div>
